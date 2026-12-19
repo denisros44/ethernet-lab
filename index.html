@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ethernet Lab</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="model.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="shell head"><div class="brand"><span class="mark">EL</span>Ethernet Lab</div><small>10 Мбит/с · CSMA/CD</small></div></header>
+<main class="shell">
+<section class="intro"><p class="eyebrow">ЛАБОРАТОРНАЯ №4 · МОДЕЛЬ 2</p><h1>Проверка сети Ethernet</h1><p>Соберите цепочку сегментов и проверьте задержку сигнала и сокращение межкадрового интервала.</p></section>
+<section class="panel">
+<div class="toolbar"><label>Учебная схема <select id="preset"><option value="over">7 сегментов · исходная</option><option value="fixed">7 сегментов · исправленная</option><option value="mixed">Смешанная цепочка</option><option value="custom">Новая схема</option></select></label><div class="buttons"><button id="baseline">Запомнить «до»</button><button id="run" class="primary">Проверить сеть</button></div></div>
+<div class="topology-scroll"><div id="topology" class="topology" aria-label="Схема сети"></div></div>
+<div class="editor" id="editor"></div>
+</section>
+<section id="results" aria-label="Результаты проверки" aria-live="polite"></section>
+<div class="lower">
+<section class="panel"><div class="panel-title"><h2>Задержка и длина</h2><p id="chart-note"></p></div><div id="chart"></div></section>
+<section class="panel"><div class="panel-title"><h2>До и после</h2><p>Запомните результат и измените один параметр.</p></div><div id="comparison"></div></section>
+</div>
+<section class="panel calculations"><div class="panel-title"><h2>Расчёт по сегментам</h2><p>SDV = база + длина × коэффициент. Последний сегмент не входит в сумму PVV.</p></div><div class="table-wrap" id="calculation"></div></section>
+<footer>Учебная линейная топология · IEEE 802.3-2012, §13.4 · ЛР №4</footer>
+</main></body></html>
