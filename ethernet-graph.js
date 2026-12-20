@@ -7,8 +7,9 @@
   const pairsTable = get("eg-pairs");
   const details = get("eg-details");
   const svgNS = "http://www.w3.org/2000/svg";
-  const defaultHint = "Перетащите устройства по сетке. Кнопка «Соединить» позволяет связать два устройства.";
-  const deviceLabels = {pc: "ПК", hub: "Концентратор", switch: "Коммутатор"};
+  const defaultHint = "Перетащите устройства по сетке. Кнопка «Соединить» добавляет кабель.";
+  const deviceLabels = {pc: "ПК", hub: "Концентратор", switch: "Коммутатор", router: "Роутер", ap: "Точка Wi-Fi", internet: "Интернет"};
+  const {isWired, isActiveCable, cableIssues, estimateCables, defaultScale} = EthernetGraph;
   let {devices, links} = EthernetGraph.sample(4);
   let nextDevice = 13;
   let nextLink = 12;
@@ -22,6 +23,7 @@
   let activePair;
   let nodeViolations = new Map();
   let adviceKey = "";
+  let edited = false;
   let nodeButtons = new Map();
   let wireElements = new Map();
 
@@ -56,16 +58,28 @@
       node.style.left = `${device.x}px`;
       node.style.top = `${device.y}px`;
     }
+    const groups = new Map();
+    const groupKey = link => `${Math.min(link.a, link.b)}:${Math.max(link.a, link.b)}`;
+    for (const link of links) {
+      const key = groupKey(link);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(link);
+    }
     for (const link of links) {
       const start = deviceById.get(link.a);
       const end = deviceById.get(link.b);
       const {line, label} = wireElements.get(link.id);
-      line.setAttribute("x1", start.x);
-      line.setAttribute("y1", start.y);
-      line.setAttribute("x2", end.x);
-      line.setAttribute("y2", end.y);
-      label.style.left = `${(start.x + end.x) / 2}px`;
-      label.style.top = `${(start.y + end.y) / 2}px`;
+      const group = groups.get(groupKey(link));
+      const direction = link.a < link.b ? 1 : -1;
+      const dx = end.x - start.x, dy = end.y - start.y;
+      const offset = (group.indexOf(link) - (group.length - 1) / 2) * direction * 24 / (Math.hypot(dx, dy) || 1);
+      const x = -dy * offset, y = dx * offset;
+      line.setAttribute("x1", start.x + x);
+      line.setAttribute("y1", start.y + y);
+      line.setAttribute("x2", end.x + x);
+      line.setAttribute("y2", end.y + y);
+      label.style.left = `${(start.x + end.x) / 2 + x}px`;
+      label.style.top = `${(start.y + end.y) / 2 + y}px`;
     }
   }
 
@@ -81,13 +95,23 @@
       const line = document.createElementNS(svgNS, "line");
       line.classList.toggle("eg-route", path.has(link.id));
       line.classList.toggle("eg-picked", selected === link);
-      const label = button(`${link.id} · ${fmt(Number.isFinite(link.meters) ? link.meters : null)} м`, "eg-wire");
+      const wired = isWired(link);
+      const length = `${link.autoLength ? "≈ " : ""}${fmt(link.meters)} м`;
+      const caption = !wired ? "Wi-Fi" : !Number.isFinite(link.meters) ? "длина не задана" : length;
+      const disabled = wired ? !isActiveCable(link) : link.enabled === false;
+      const availability = disabled ? " · выкл." : "";
+      const label = button(wired ? `${link.id} · ${caption}${availability}` : `${caption}${availability}`, "eg-wire");
+      for (const item of [line, label]) {
+        item.classList.toggle("eg-wifi", !wired);
+        item.classList.toggle("eg-disabled-link", disabled);
+      }
       label.dataset.link = link.id;
-      label.setAttribute("aria-label", `Сегмент ${link.id} · ${link.type} · ${label.textContent.split(" · ")[1]}`);
+      label.setAttribute("aria-label", wired ? `Сегмент ${link.id} · ${link.type ?? "тип не задан"} · ${caption}${availability}` :
+        `Wi-Fi · ${devicesById.get(link.a).name} ↔ ${devicesById.get(link.b).name}${availability}`);
       label.setAttribute("aria-pressed", String(selected === link));
       label.disabled = connecting;
       const terminal = devicesById.get(link.a).type !== "hub" || devicesById.get(link.b).type !== "hub";
-      const issues = segmentIssues(link, terminal);
+      const issues = cableIssues(link, terminal);
       if (issues.length) {
         line.classList.add("eg-invalid-wire");
         label.classList.add("eg-invalid");
@@ -112,7 +136,7 @@
       }
       nodeButtons.set(device.id, node);
     }
-    const empty = element("p", "Добавьте ПК и концентраторы кнопками над схемой.", "eg-empty");
+    const empty = element("p", "Добавьте устройства кнопками над схемой.", "eg-empty");
     canvas.replaceChildren(svg, ...labels, ...nodeButtons.values(), ...(!devices.length ? [empty] : []));
     layout();
   }
@@ -124,6 +148,7 @@
   function status(pair) {
     if (pair.status === "disconnected") return "Нет пути";
     if (pair.status === "cycle") return "Петля";
+    if (pair.status === "pending") return "Укажите параметры кабеля";
     if (pair.status === "direct") return pair.directIssues.length ? "Ошибка сегмента" : "Прямая линия";
     const criteria = EthernetGraph.violations(pair);
     return criteria.length ? `Нарушение: ${criteria.join(", ")}` : "Проходит";
@@ -148,6 +173,7 @@
       const explanations = {
         disconnected: "Соедините компоненты схемы, чтобы появился путь между ПК.",
         cycle: "Уберите петлю в этой части схемы, чтобы определить путь через концентраторы.",
+        pending: "Укажите тип среды и длину каждого кабеля на этом пути.",
         direct: "Для прямого соединения проверяется среда и длина кабеля. PDV и PVV здесь считаются для путей с концентраторами."
       };
       details.append(element("p", explanations[pair.status]));
@@ -181,17 +207,28 @@
 
   function renderReport() {
     const {pairs, cycles, issues} = EthernetGraph.analyze(devices, links, margin);
-    const switched = devices.some(device => device.type === "switch");
+    const switched = devices.some(device => ["switch", "router", "ap", "internet"].includes(device.type)) ||
+      pairs.some(pair => pair.from.deviceId !== undefined || pair.to.deviceId !== undefined);
     const domains = new Set(pairs.filter(pair => pair.links.length).map(pair => pair.domain)).size;
     get("eg-report-title").textContent = switched ? "Проверка доменов коллизий" : "Проверка всех пар ПК";
     activePair = pairs.find(pair => pairKey(pair) === chosenPair);
     const calculated = pairs.filter(pair => pair.status === "calculated");
     const passed = calculated.filter(pair => pair.result.ok).length;
     const direct = pairs.filter(pair => pair.status === "direct" && !pair.directIssues.length).length;
+    const pending = pairs.filter(pair => pair.status === "pending").length;
+    const estimated = links.some(link => isActiveCable(link) && link.autoLength);
     const complete = pairs.length > 0 && passed + direct === pairs.length && !issues.length && !cycles.length;
     const summary = get("eg-summary");
     summary.textContent = pairs.length
-      ? [complete ? "Схема проходит." : "Схема не проходит проверку.", switched ? `Доменов с проверенными путями: ${domains}.` : "", `Пар: ${pairs.length}. По PDV/PVV прошли: ${passed} из ${calculated.length}.`, direct ? `Исправных прямых линий: ${direct}.` : ""].filter(Boolean).join(" ")
+      ? [
+        complete ? "Схема проходит." : pending ? "Проверка не завершена." : "Схема не проходит проверку.",
+        switched ? `Доменов с проводными путями: ${domains}.` : "",
+        `Пар: ${pairs.length}.`,
+        calculated.length ? `По PDV/PVV прошли: ${passed} из ${calculated.length}.` : "",
+        direct ? `Исправных прямых линий: ${direct}.` : "",
+        pending ? `Ожидают параметры кабелей: ${pending}.` : "",
+        estimated ? "В расчёте есть оценочные длины." : ""
+      ].filter(Boolean).join(" ")
       : "Соедините конечные интерфейсы ПК или портов коммутатора.";
     const devicesById = new Map(devices.map(device => [device.id, device.name]));
     issues.unshift(...cycles.map(id => `Петля в компоненте с устройством «${devicesById.get(id)}».`));
@@ -232,8 +269,12 @@
 
   function showRecommendations() {
     const output = get("eg-advice-results");
-    const {blocked, cable, switches} = EthernetGraph.recommend(devices, links, margin);
+    const {blocked, missingParameters, cable, switches} = EthernetGraph.recommend(devices, links, margin);
     output.replaceChildren();
+    if (missingParameters) {
+      output.append(element("p", "Сначала укажите длину и тип среды всех включённых кабелей."));
+      return;
+    }
     if (blocked) {
       output.append(element("p", "Для подбора исправления сначала уберите петли и соедините узлы, между которыми нет пути."));
       return;
@@ -246,7 +287,7 @@
     if (cable) {
       const applyCable = button("Применить исправление кабеля", "eg-apply");
       applyCable.onclick = () => {
-        links = links.map(link => link.id === cable.link.id ? {...link, type: cable.type} : link);
+        links = links.map(link => link.id === cable.link.id ? {...link, type: cable.type, autoType: false} : link);
         finishRepair(`Исправление применено: ${cable.link.id} переведён на ${cable.type}.`);
       };
       output.append(
@@ -300,6 +341,7 @@
   }
 
   function finishRepair(message) {
+    edited = true;
     selected = null;
     chosenPair = "";
     connecting = false;
@@ -312,17 +354,30 @@
   function renderSelection() {
     get("eg-connect").setAttribute("aria-pressed", String(connecting));
     get("eg-connect").disabled = devices.length < 2;
+    get("eg-copy-builder").disabled = !devices.length;
     get("eg-selection").hidden = !selected;
     get("eg-no-selection").hidden = !!selected;
     if (!selected) return;
 
     const isLink = "meters" in selected;
+    const wired = isLink && isWired(selected);
     get("eg-name-field").hidden = isLink;
-    get("eg-link-fields").hidden = !isLink;
-    get("eg-object").textContent = isLink ? `Сегмент ${selected.id}` : deviceLabels[selected.type];
-    if (isLink) {
-      get("eg-medium").value = selected.type;
+    get("eg-link-fields").hidden = !wired;
+    const note = get("eg-link-note");
+    note.hidden = !isLink;
+    get("eg-object").textContent = !isLink ? deviceLabels[selected.type] : wired ? `Сегмент ${selected.id}` : "Wi-Fi";
+    if (wired) {
+      const ends = [[selected.a, selected.portA], [selected.b, selected.portB]];
+      note.textContent = ends.map(([id, port]) => {
+        const name = devices.find(device => device.id === id).name;
+        return port === undefined ? name : `${name} / порт ${port}`;
+      }).join(" ↔ ");
+      if (selected.autoLength) note.textContent += " · Длина оценочная";
+      get("eg-medium").value = selected.type ?? "";
       get("eg-length").value = Number.isFinite(selected.meters) ? selected.meters : "";
+      get("eg-enabled").checked = isActiveCable(selected);
+    } else if (isLink) {
+      note.textContent = "Беспроводное соединение отображается для справки. PDV и PVV рассчитываются для проводной части.";
     } else {
       get("eg-name").value = selected.name;
     }
@@ -348,6 +403,7 @@
     while (devices.some(device => device.name === `${baseName} ${number}`)) number++;
     selected = {id, type, name: `${baseName} ${number}`, x, y};
     devices.push(selected);
+    edited = true;
     connecting = false;
     origin = null;
     hint.textContent = defaultHint;
@@ -362,11 +418,12 @@
       return;
     }
     const attached = (link, end) => link.a === end.id || link.b === end.id;
-    if (links.some(link => attached(link, device) && attached(link, origin))) {
+    if (links.some(link => isWired(link) && attached(link, device) && attached(link, origin))) {
       hint.textContent = "Между этими устройствами уже есть сегмент. Выберите другое устройство.";
       return;
     }
-    const occupied = [origin, device].find(end => end.type === "pc" && links.some(link => attached(link, end)));
+    const occupied = [origin, device].find(end => ["pc", "internet"].includes(end.type) &&
+      links.some(link => isWired(link) && attached(link, end)));
     if (occupied) {
       hint.textContent = `«${occupied.name}» уже подключён. Для разветвления добавьте концентратор.`;
       origin = null;
@@ -374,12 +431,14 @@
     }
     selected = {id: `S${nextLink++}`, a: origin.id, b: device.id, type: "10BASE-T", meters: 50};
     links.push(selected);
+    edited = true;
     origin = null;
     connecting = false;
     hint.textContent = `Добавлен сегмент ${selected.id}. Укажите тип среды и длину.`;
   }
 
   function move(device, x, y) {
+    edited = true;
     device.x = Math.max(83, Math.round(x));
     device.y = Math.max(25, Math.round(y));
     layout();
@@ -388,21 +447,51 @@
   get("eg-branch").onclick = () => setMode(true);
   get("eg-recommend").onclick = showRecommendations;
   get("eg-linear").onclick = () => setMode(false);
-  get("eg-add-pc").onclick = () => addDevice("pc");
-  get("eg-add-hub").onclick = () => addDevice("hub");
-  get("eg-add-switch").onclick = () => addDevice("switch");
-  get("eg-load").onclick = () => {
-    const template = get("eg-template").value;
-    ({devices, links} = template === "empty" ? {devices: [], links: []} : EthernetGraph.sample(template));
-    nextDevice = devices.length + 1;
-    nextLink = Math.max(0, ...links.map(link => Number(link.id.slice(1)))) + 1;
+  get("eg-copy-builder").onclick = () => document.dispatchEvent(new CustomEvent("network-builder:import", {
+    detail: {devices, links}
+  }));
+  for (const tool of get("eg-panel").querySelectorAll("[data-eg-device]")) {
+    tool.onclick = () => addDevice(tool.dataset.egDevice);
+  }
+  function loadGraph(graph, message) {
+    ({devices, links} = graph);
+    nextDevice = Math.max(0, ...devices.map(device => device.id)) + 1;
+    nextLink = Math.max(0, ...links.filter(isWired).map(link => Number.parseInt(link.id.slice(1), 10))) + 1;
     selected = null;
     chosenPair = "";
     origin = null;
     connecting = false;
-    hint.textContent = template === "empty" ? defaultHint : "Шаблон загружен. Укажите длину и тип среды каждого сегмента.";
+    edited = false;
+    hint.textContent = message;
     render();
     get("eg-scroll").scrollTo(0, 0);
+  }
+  get("eg-load").onclick = () => {
+    const template = get("eg-template").value;
+    const graph = template === "empty" ? {devices: [], links: []} : EthernetGraph.sample(template);
+    get("eg-import-note").hidden = true;
+    loadGraph(graph, template === "empty" ? defaultHint : "Шаблон загружен. Укажите длину и тип среды каждого сегмента.");
+  };
+  document.addEventListener("ethernet-calculation:import", event => {
+    if (edited && !window.confirm("Заменить текущую схему расчёта копией из конструктора?")) return;
+    get("mode-ethernet").click();
+    setMode(true);
+    get("eg-import-note").hidden = false;
+    const {devices, links} = event.detail;
+    get("eg-scale").value = defaultScale;
+    const message = "Копия из конструктора. Типы кабелей подобраны автоматически.";
+    loadGraph({devices, links: estimateCables(devices, links, defaultScale, margin, true)}, message);
+    get("eg-branch").focus();
+  });
+  get("eg-estimate").onsubmit = event => {
+    event.preventDefault();
+    const scale = get("eg-scale").valueAsNumber;
+    const selectedLink = selected && "meters" in selected ? selected.id : null;
+    links = estimateCables(devices, links, scale, margin);
+    if (selectedLink) selected = links.find(link => link.id === selectedLink);
+    edited = true;
+    hint.textContent = "Оценки обновлены с учётом масштаба и расположения устройств.";
+    render();
   };
   get("eg-connect").onclick = () => {
     connecting = !connecting;
@@ -472,6 +561,7 @@
       devices = devices.filter(device => device !== selected);
     }
     selected = null;
+    edited = true;
     origin = null;
     connecting = false;
     hint.textContent = defaultHint;
@@ -480,16 +570,27 @@
   };
   get("eg-name").onchange = event => {
     selected.name = event.target.value.trim() || selected.name;
+    edited = true;
     render();
   };
   get("eg-medium").onchange = event => {
-    selected.type = event.target.value;
+    selected.type = event.target.value || null;
+    selected.autoType = false;
+    edited = true;
     render();
   };
   get("eg-length").oninput = event => {
-    selected.meters = event.target.valueAsNumber;
+    selected.meters = event.target.value === "" ? null : event.target.valueAsNumber;
+    selected.autoLength = false;
+    edited = true;
     renderReport();
     renderCanvas();
+  };
+  get("eg-enabled").onchange = event => {
+    selected.enabled = event.target.checked;
+    selected.inactiveForWifi = false;
+    edited = true;
+    render();
   };
   get("eg-margin").onchange = event => {
     margin = Number(event.target.value);
@@ -505,7 +606,7 @@
     pairsTable.querySelector('[aria-pressed="true"]').focus();
   };
 
-  get("eg-medium").replaceChildren(...Object.keys(media).map(type => new Option(type, type)));
+  get("eg-medium").replaceChildren(new Option("Не задан", ""), ...Object.keys(media).map(type => new Option(type, type)));
   hint.textContent = defaultHint;
   render();
 })();

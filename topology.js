@@ -18,7 +18,7 @@
     }
   }
   for(const [id,hash] of Object.entries(modes)) get(`mode-${id}`).onclick=()=>{
-    history.replaceState(null,"",location.pathname+location.search+hash);
+    try { history.replaceState(null,"",location.pathname+location.search+hash); } catch { /* Local file previews can still switch modes. */ }
     showMode(id);
   };
 
@@ -120,8 +120,13 @@
     analysisPort(sourcePort,Number(source.value));
     analysisPort(targetPort,Number(target.value));
     get("builder-check").querySelector("button").disabled=pcs.length<2;
+    get("topology-copy-ethernet").disabled=!network.nodes.length;
     document.querySelectorAll("[data-device]").forEach(button=>button.disabled=network.nodes.length>=maxDevices);
   }
+
+  get("topology-copy-ethernet").onclick=()=>document.dispatchEvent(new CustomEvent("ethernet-calculation:import", {
+    detail: EthernetGraph.fromBuilder(network, false)
+  }));
 
   function graphHeight() {
     return Math.max(205, 125+Math.floor((network.nodes.length-1)/4)*108);

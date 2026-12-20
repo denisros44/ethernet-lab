@@ -116,4 +116,13 @@ el("editor").addEventListener("click",e=>{
 el("ethernet-direction").addEventListener("click",e=>{if(e.target.dataset.view!==undefined){view=Number(e.target.dataset.view);renderResults();}});
 el("baseline").addEventListener("click",()=>{const r=evaluate(chain,margin);if(r.pdv!==null&&r.pvv!==null){saved={pdv:r.pdv,pvv:r.pvv};renderResults();}});
 el("run").addEventListener("click",()=>{renderResults();el("results").scrollIntoView({block:"nearest"});});
+el("linear-copy-builder").addEventListener("click", () => {
+  const devices = Array.from({length: chain.length + 1}, (_, i) => ({
+    id: i + 1, x: 95 + i * 145, y: 120,
+    type: i === 0 || i === chain.length ? "pc" : "hub",
+    name: i === 0 ? "ПК A" : i === chain.length ? "ПК B" : `R${i}`
+  }));
+  const links = chain.map((item, i) => ({...item, id: `S${i + 1}`, a: i + 1, b: i + 2}));
+  document.dispatchEvent(new CustomEvent("network-builder:import", {detail: {devices, links}}));
+});
 renderAll();

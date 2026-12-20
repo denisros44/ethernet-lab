@@ -4,15 +4,15 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ethernet Lab</title>
 <link rel="stylesheet" href="style.css?v=2">
-<script defer src="model.js?v=3"></script><script defer src="app.js?v=2"></script>
-<link rel="stylesheet" href="ethernet-graph.css?v=3">
-<script defer src="ethernet-graph-model.js?v=3"></script><script defer src="ethernet-graph.js?v=3"></script>
+<script defer src="model.js?v=3"></script><script defer src="app.js?v=3"></script>
+<link rel="stylesheet" href="ethernet-graph.css?v=5">
+<script defer src="ethernet-graph-model.js?v=6"></script><script defer src="ethernet-graph.js?v=7"></script>
 <link rel="stylesheet" href="failure.css">
 <script defer src="failure-model.js"></script><script defer src="failure.js"></script>
 <link rel="stylesheet" href="topology.css">
-<script defer src="topology-model.js"></script><script defer src="topology.js"></script>
+<script defer src="topology-model.js"></script><script defer src="topology.js?v=2"></script>
 <link rel="stylesheet" href="home.css">
-<script defer src="home-model.js"></script><script defer src="home.js"></script>
+<script defer src="home-model.js?v=2"></script><script defer src="home.js?v=3"></script>
 </head>
 <body>
 <header><div class="shell head">
@@ -31,7 +31,7 @@
 <div id="ethernet-linear">
 <section class="page-head">
 <div><h1>Проверка сети Ethernet</h1><p>Лабораторная №4 · Модель 2 · 10 Мбит/с</p></div>
-<div class="toolbar"><label>Учебная схема <select id="preset"><option value="over">7 сегментов · исходная</option><option value="fixed">7 сегментов · исправленная</option><option value="mixed">Смешанная цепочка</option><option value="custom">Новая схема</option></select></label><div class="buttons"><button id="baseline">Запомнить «до»</button><button id="run" class="primary">Проверить сеть</button></div></div>
+<div class="toolbar"><label>Учебная схема <select id="preset"><option value="over">7 сегментов · исходная</option><option value="fixed">7 сегментов · исправленная</option><option value="mixed">Смешанная цепочка</option><option value="custom">Новая схема</option></select></label><div class="buttons"><button id="baseline">Запомнить «до»</button><button id="run" class="primary">Проверить сеть</button><button id="linear-copy-builder" type="button">Копировать в конструктор</button></div></div>
 </section>
 <section class="panel network-panel" aria-label="Редактор схемы Ethernet">
 <div class="topology-scroll"><div id="topology" class="topology" aria-label="Схема сети"></div></div>
@@ -58,13 +58,24 @@
         <option value="empty">Пустая схема</option>
       </select></label>
       <button id="eg-load" type="button">Загрузить шаблон</button>
+      <button id="eg-copy-builder" type="button">Копировать в конструктор</button>
     </div>
   </section>
+  <div id="eg-import-note" class="eg-import-note" hidden>
+    <p>Длины с ≈ оценены по прямой между устройствами. Укажи фактическую длину кабеля, если она известна. Wi-Fi показан для справки.</p>
+    <form id="eg-estimate" class="eg-fields">
+      <label>Метров на 100 единиц схемы <input id="eg-scale" type="number" min="0.01" step="any" required></label>
+      <button type="submit">Пересчитать автоподбор</button>
+    </form>
+  </div>
   <section class="panel eg-editor" aria-label="Редактор разветвлённой схемы">
     <div class="eg-tools">
-      <button id="eg-add-pc" type="button">+ ПК</button>
-      <button id="eg-add-hub" type="button">+ Концентратор</button>
-      <button id="eg-add-switch" type="button">+ Коммутатор</button>
+      <button id="eg-add-pc" type="button" data-eg-device="pc">+ Устройство</button>
+      <button type="button" data-eg-device="internet">+ Интернет</button>
+      <button type="button" data-eg-device="router">+ Роутер</button>
+      <button type="button" data-eg-device="switch">+ Коммутатор</button>
+      <button type="button" data-eg-device="ap">+ Точка Wi-Fi</button>
+      <button type="button" data-eg-device="hub">+ Концентратор</button>
       <button id="eg-connect" type="button" aria-pressed="false">Соединить</button>
       <p id="eg-hint" role="status"></p>
     </div>
@@ -78,7 +89,9 @@
         <div id="eg-link-fields" class="eg-fields">
           <label>Тип среды<select id="eg-medium"></select></label>
           <label>Длина, м<input id="eg-length" type="number" min="0.01" step="any"></label>
+          <label><input id="eg-enabled" type="checkbox"> Кабель включён</label>
         </div>
+        <p id="eg-link-note" hidden></p>
         <button id="eg-remove" type="button">Удалить выбранное</button>
       </div>
       <p id="eg-no-selection">Выберите устройство или сегмент.</p>
@@ -137,7 +150,7 @@
 </div>
 <div id="topology-mode" hidden>
 <section class="page-head"><div><h1>Конструктор сети</h1><p>Собери схему и проверь, проходит ли трафик выбранной VLAN между ПК.</p></div>
-<div class="toolbar"><button type="button" id="topology-lan-demo">Пример LAN</button><button type="button" id="topology-demo">Пример: ошибка VLAN</button><button type="button" id="topology-wlan-demo">Пример Wi-Fi</button><button type="button" id="topology-new">Пустая схема</button></div></section>
+<div class="toolbar"><button type="button" id="topology-lan-demo">Пример LAN</button><button type="button" id="topology-demo">Пример: ошибка VLAN</button><button type="button" id="topology-wlan-demo">Пример Wi-Fi</button><button type="button" id="topology-new">Пустая схема</button><button type="button" id="topology-copy-ethernet">Копировать в расчёт Ethernet</button></div></section>
 <div class="builder-layout">
 <section class="panel builder-main" aria-label="Редактор топологии">
 <div class="panel-title builder-heading"><div><h2>Топология</h2><p>Перетаскивай устройства по сетке. Можно двигать выбранное устройство стрелками.</p></div><div class="builder-tools"><button type="button" data-device="pc">+ ПК</button><button type="button" data-device="switch">+ Коммутатор</button><button type="button" data-device="hub">+ Концентратор</button><button type="button" data-device="ap">+ Точка доступа</button></div></div>

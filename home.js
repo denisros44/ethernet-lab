@@ -14,6 +14,7 @@
       <div class="home-intro"><div><h2>Собери свою домашнюю сеть</h2><p>Добавь устройства, соедини их и проверь локальную сеть и интернет.</p></div><div class="home-actions">
       <button id="home-demo" type="button">Загрузить пример</button><button id="home-empty" type="button">Пустая схема</button>
       <button id="home-undo" type="button" disabled>Отменить</button><button id="home-export" type="button">Скачать JSON</button>
+      <button id="home-copy-ethernet" type="button">Копировать в расчёт Ethernet</button>
       <label class="home-import" tabindex="0">Открыть JSON<input type="file" id="home-file" accept=".json,application/json"></label></div></div>
       <div class="home-grid">
         <aside class="home-card home-palette"><h3>Устройства</h3><div id="home-tools"></div><button id="home-connect" class="home-connect" type="button" aria-pressed="false">Соединить кабелем</button><p>Для Wi-Fi выбери устройство на схеме и укажи точку доступа.</p></aside>
@@ -39,6 +40,7 @@
     internet:'<circle r="17"/><path d="M-17 0h34 M0-17c-10 8-10 26 0 34m0-34c10 8 10 26 0 34"/>',
     router:'<rect x="-20" y="-8" width="40" height="20" rx="4"/><path d="M-14-8v-15m28 15v-15 M-13 3h3m5 0h3m5 0h3"/>',
     switch:'<rect x="-21" y="-11" width="42" height="24" rx="4"/><path d="M-14-3h5m5 0h5m5 0h5 M-14 5h5m5 0h5m5 0h5"/>',
+    hub:'<rect x="-21" y="-11" width="42" height="24" rx="4"/><path d="M-12 5h4m6 0h4m6 0h4 M-12-4h24"/>',
     ap:'<path d="M-20-9q20-18 40 0M-13 0q13-12 26 0M-6 8q6-6 12 0"/><circle cy="15" r="2"/>',
     client:'<rect x="-19" y="-16" width="38" height="27" rx="3"/><path d="M0 11v7m-10 0h20"/>'
   };
@@ -82,7 +84,8 @@
       data-home-device="${node.id}" role="button" tabindex="0" aria-label="${esc(node.name)}" transform="translate(${node.x} ${node.y})">
       <rect x="-36" y="-35" width="72" height="65" rx="14"/><g class="home-node-icon">${icons[node.type]}</g>
       <text y="53" text-anchor="middle">${esc(node.name.length>21?node.name.slice(0,20)+"…":node.name)}</text></g>`).join("");
-    canvas.innerHTML=network.devices.length?`<svg viewBox="0 0 800 414" role="group" aria-label="Схема домашней сети">${wireless}${links}${nodes}</svg>`:
+    const {width,height}=H.canvasSize(network);
+    canvas.innerHTML=network.devices.length?`<svg viewBox="0 0 ${width} ${height}" style="min-width:${Math.round(width*470/800)}px" role="group" aria-label="Схема домашней сети">${wireless}${links}${nodes}</svg>`:
       '<div class="home-canvas-empty"><strong>Схема пуста</strong><span>Добавь роутер и устройство или загрузи пример.</span></div>';
   }
 
@@ -92,7 +95,9 @@
     const linkIndex=network.links.length?`<div class="home-link-list"><strong>Кабели на схеме</strong>${network.links.map(item=>`<button type="button" data-home-link-select="${item.id}">${esc(byId(item.a).name)} ↔ ${esc(byId(item.b).name)}${item.enabled?"":" · выкл."}</button>`).join("")}</div>`:"";
     if(link) {
       const field=(id,key)=>`<label>${esc(byId(id).name)}<select name="${key}">${[link[key],...H.freePorts(network,byId(id))].map(port=>`<option value="${port}">${port}</option>`).join("")}</select></label>`;
-      inspector.innerHTML=`<form id="home-cable-form"><p>Для интернета кабель провайдера должен идти к порту WAN.</p>
+      const {ethernet}=link;
+      const parameters=ethernet?`<p>${esc(ethernet.type??"Тип не задан")} · ${ethernet.meters===null?"длина не задана":`${ethernet.autoLength?"≈ ":""}${fmt(ethernet.meters)} м`}</p>`:"";
+      inspector.innerHTML=`<form id="home-cable-form"><p>Для интернета кабель провайдера должен идти к порту WAN.</p>${parameters}
         ${field(link.a,"portA")}${field(link.b,"portB")}<label class="home-checkbox"><input type="checkbox" name="enabled" ${link.enabled?"checked":""}> Кабель включён</label>
         <div class="home-actions"><button class="primary" type="submit">Сохранить</button><button data-home-remove type="button">Удалить кабель</button></div></form>${linkIndex}`;
       return;
@@ -127,8 +132,13 @@
     get("home-connect").textContent=connecting?"Отменить соединение":"Соединить кабелем";
     get("home-connect").disabled=network.devices.length<2;
     get("home-undo").disabled=!history.length;
+    get("home-copy-ethernet").disabled=!network.devices.length;
     get("home-tools").querySelectorAll("button").forEach(button=>button.disabled=network.devices.length>=H.maxDevices);
   }
+
+  get("home-copy-ethernet").onclick=()=>document.dispatchEvent(new CustomEvent("ethernet-calculation:import", {
+    detail: EthernetGraph.fromBuilder(network, true)
+  }));
 
   get("home-tools").innerHTML=Object.entries(H.hardware).map(([type,item])=>`<button type="button" data-home-add="${type}">${icon(type)}<span>${item.label}</span><b>+</b></button>`).join("");
   get("home-tools").onclick=event=>{
@@ -187,7 +197,8 @@
     return p.matrixTransform(matrix.inverse());
   };
   function move(node,x,y) {
-    node.x=Math.round(Math.max(54,Math.min(746,x)));node.y=Math.round(Math.max(52,Math.min(348,y)));
+    const {width,height}=H.canvasSize(network);
+    node.x=Math.round(Math.max(54,Math.min(width-54,x)));node.y=Math.round(Math.max(52,Math.min(height-66,y)));
     canvas.querySelector(`[data-home-device="${node.id}"]`)?.setAttribute("transform",`translate(${node.x} ${node.y})`);
     for(const link of network.links) {
       const end=link.a===node.id?1:link.b===node.id?2:0;
@@ -284,6 +295,13 @@
   function replace(next,note) {
     remember();network=next;selected=null;first=null;connecting=false;focusClient=null;checked=false;change(note);
   }
+  document.addEventListener("network-builder:import",event=>{
+    replace(H.fromCalculation(event.detail),"Копия из расчёта Ethernet открыта. Предыдущую схему можно вернуть кнопкой «Отменить».");
+    get("mode-topology").click();
+    showHome(true);
+    canvas.scrollTo(0,0);
+    get("home-simple").focus();
+  });
   get("home-demo").onclick=()=>replace(H.demo(),"Пример загружен. Исходную схему можно вернуть кнопкой «Отменить».");
   get("home-empty").onclick=()=>replace({version:1,devices:[],links:[]},"Создана пустая схема.");
   get("home-undo").onclick=()=>{

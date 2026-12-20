@@ -1,6 +1,50 @@
 "use strict";
 
 const EthernetGraph = (() => {
+  const isWired = link => link.kind !== "wifi";
+  const isActiveCable = link => isWired(link) && link.enabled !== false && !link.inactiveForWifi;
+  const needsParameters = link => !link.type || link.meters === null;
+  const defaultScale = 10;
+
+  function cableIssues(link, terminal) {
+    if (!isActiveCable(link)) return [];
+    if (!link.type) return [link.meters === null ? "укажите тип среды и длину кабеля." : "укажите тип среды."];
+    return segmentIssues(link, terminal);
+  }
+
+  function fromBuilder(network, home) {
+    const nodes = home ? network.devices : network.nodes;
+    const sourceDevices = new Map(nodes.map(node => [node.id, node]));
+    const devices = nodes.map(({id, name, type, x, y, medium, ssid, wifi, dhcp, online}, i) => ({
+      id, name, type: type === "client" ? "pc" : type,
+      x: Number.isFinite(x) ? Math.round(35 + x * 1.15) : 95 + (i % 5) * 170,
+      y: Number.isFinite(y) ? Math.round(15 + y * 1.1) : 55 + Math.floor(i / 5) * 85,
+      wifiOnly: home && type === "client" && medium === "wifi",
+      ...(home ? {
+        homeSettings: type === "client" ? {medium} : type === "router" ? {ssid, wifi, dhcp} :
+          type === "ap" ? {ssid, wifi} : type === "internet" ? {online} : undefined
+      } : {})
+    }));
+    const links = network.links.map(link => ({
+      id: `S${link.id}`, a: link.a, b: link.b,
+      type: link.ethernet?.type ?? null,
+      meters: link.ethernet?.meters ?? null,
+      autoLength: link.ethernet?.autoLength ?? true,
+      autoType: link.ethernet?.autoType ?? true,
+      portA: home ? link.portA : link.jacks[link.a],
+      portB: home ? link.portB : link.jacks[link.b],
+      enabled: link.enabled !== false,
+      inactiveForWifi: home && [link.a, link.b].some(id => sourceDevices.get(id).medium === "wifi")
+    }));
+    for (const node of nodes) {
+      const accessPoint = home ? (node.medium === "wifi" ? node.ap : null) : node.wifiAp;
+      const ap = sourceDevices.get(accessPoint);
+      if (!ap) continue;
+      links.push({id: `W${node.id}`, a: node.id, b: ap.id, kind: "wifi", type: null, meters: null, enabled: !home || ap.wifi !== false});
+    }
+    return {devices, links};
+  }
+
   function sample(number) {
     const layouts = {
       3: {
@@ -67,7 +111,7 @@ const EthernetGraph = (() => {
     const pcs = devices.filter(device => device.type === "pc");
     const issues = links.flatMap(link => {
       const terminal = byId.get(link.a).type === "pc" || byId.get(link.b).type === "pc";
-      return segmentIssues(link, terminal).map(message => `${link.id}: ${message}`);
+      return cableIssues(link, terminal).map(message => `${link.id}: ${message}`);
     });
     const pairs = [];
     pcs.forEach((from, i) => {
@@ -92,6 +136,10 @@ const EthernetGraph = (() => {
         }
         pair.links.reverse();
         pair.nodes.reverse();
+        if (pair.links.some(needsParameters)) {
+          pair.status = "pending";
+          continue;
+        }
         if (pair.links.length === 1) {
           pair.status = "direct";
           pair.directIssues = segmentIssues(pair.links[0], true);
@@ -105,32 +153,47 @@ const EthernetGraph = (() => {
     return {pairs, cycles, issues};
   }
 
-  function analyze(devices, links, margin) {
-    const switches = new Map(devices.filter(device => device.type === "switch").map(device => [device.id, device]));
-    if (!switches.size) return analyzePaths(devices, links, margin);
+  function analyze(devices, allLinks, margin) {
+    const links = allLinks.filter(isActiveCable);
+    const wiredCount = new Map(devices.map(device => [device.id, 0]));
+    for (const link of links) {
+      wiredCount.set(link.a, wiredCount.get(link.a) + 1);
+      wiredCount.set(link.b, wiredCount.get(link.b) + 1);
+    }
+    const wirelessDevices = new Set(allLinks.filter(link => !isWired(link)).map(link => link.a));
+    const relevant = devices.filter(device => wiredCount.get(device.id) || (!device.wifiOnly && !wirelessDevices.has(device.id)));
+    const boundaries = new Map(relevant.filter(device =>
+      device.type !== "hub" && (device.type !== "pc" || wiredCount.get(device.id) > 1)
+    ).map(device => [device.id, device]));
+    if (!boundaries.size) return analyzePaths(relevant, links, margin);
 
-    // Each switch port terminates its own shared Ethernet segment.
-    const endpoints = devices.filter(device => !switches.has(device.id));
+    // Each wired port of a boundary device terminates a collision domain independently.
+    const endpoints = relevant.filter(device => !boundaries.has(device.id));
     const portId = (id, link, side) => {
-      const device = switches.get(id);
+      const device = boundaries.get(id);
       if (!device) return id;
+      const portLabel = side === "a" ? link.portA : link.portB;
       const port = {
         id: `${link.id}:${side}`,
         deviceId: id,
         type: "pc",
-        name: `${device.name} / порт ${link.id}`
+        name: `${device.name} / порт ${portLabel ?? link.id}`
       };
       endpoints.push(port);
       return port.id;
     };
     const segments = links.map(link => ({...link, a: portId(link.a, link, "a"), b: portId(link.b, link, "b")}));
     const domains = analyzePaths(endpoints, segments, margin);
-    const physical = analyzePaths(devices, links, margin, true);
-    const pairs = domains.pairs.filter(pair => {
-      if (pair.status !== "disconnected") return true;
-      // Separate domains of a physically connected network are intentional.
-      return pair.from.deviceId === undefined && pair.to.deviceId === undefined &&
-        physical.componentOf.get(pair.from.id) !== physical.componentOf.get(pair.to.id);
+    const physical = analyzePaths(relevant, links, margin, true);
+    const pairs = domains.pairs.filter(pair => pair.status !== "disconnected");
+    // Separate collision domains are intentional. Actual breaks are reported between PCs.
+    const pcs = relevant.filter(device => device.type === "pc");
+    pcs.forEach((from, i) => {
+      for (const to of pcs.slice(i + 1)) {
+        if (physical.componentOf.get(from.id) !== physical.componentOf.get(to.id)) {
+          pairs.push({from, to, status: "disconnected", links: [], nodes: []});
+        }
+      }
     });
     return {pairs, cycles: physical.cycles, issues: domains.issues};
   }
@@ -138,6 +201,7 @@ const EthernetGraph = (() => {
   function violations(pair) {
     if (pair.status === "disconnected") return ["Нет пути"];
     if (pair.status === "cycle") return ["Петля"];
+    if (pair.status === "pending") return ["Параметры кабеля"];
     if (pair.status === "direct") return pair.directIssues.length ? ["Параметры сегмента"] : [];
     const {pdv, pvv, issues} = pair.result;
     return [
@@ -172,6 +236,46 @@ const EthernetGraph = (() => {
     };
   }
 
+  const severity = result => Math.max((result.pdv ?? 0) / limits.pdv, (result.pvv ?? 0) / limits.pvv);
+
+  function bestCableReplacement(devices, links, margin, eligible, types) {
+    let best = null;
+    for (const link of eligible) {
+      for (const type of types) {
+        if (type === link.type || media[type].max < link.meters) continue;
+        const updated = links.map(item => item === link ? {...item, type} : item);
+        const result = assess(devices, updated, margin);
+        if (result && (!best || severity(result) < severity(best.result))) best = {link, type, result};
+      }
+    }
+    return best;
+  }
+
+  function estimateCables(devices, links, scale, margin, preserveExisting = false) {
+    const positions = new Map(devices.map(device => [device.id, device]));
+    const adjustableTypes = new Set();
+    const updated = links.map(link => {
+      const estimateLength = link.autoLength && (!preserveExisting || link.meters === null);
+      const chooseType = link.autoType && (!preserveExisting || !link.type || estimateLength);
+      if (!estimateLength && !chooseType) return link;
+      const a = positions.get(link.a);
+      const b = positions.get(link.b);
+      if (chooseType) adjustableTypes.add(link.id);
+      const meters = estimateLength ? Math.max(1, Math.ceil(Math.hypot(a.x - b.x, a.y - b.y) * scale / 100)) : link.meters;
+      const type = chooseType
+        ? meters > media["10BASE-T"].max ? "10BASE-FL" : "10BASE-T"
+        : link.type;
+      return {...link, meters, type};
+    });
+
+    const report = analyze(devices, updated, margin);
+    if (report.cycles.length || report.pairs.some(pair => pair.status === "disconnected")) return updated;
+    const failed = new Set(report.pairs.filter(pair => violations(pair).length).flatMap(pair => pair.links.map(link => link.id)));
+    const eligible = updated.filter(link => adjustableTypes.has(link.id) && isActiveCable(link) && failed.has(link.id));
+    const repair = bestCableReplacement(devices, updated, margin, eligible, ["10BASE-T", "10BASE-FL", "10BASE-FB"]);
+    return repair ? updated.map(link => link === repair.link ? {...link, type: repair.type} : link) : updated;
+  }
+
   function switchPlan(devices, links, steps) {
     const replacements = new Set(steps.filter(step => step.hub).map(step => step.hub.id));
     const divisions = new Set(steps.filter(step => step.link).map(step => step.link.id));
@@ -190,6 +294,10 @@ const EthernetGraph = (() => {
       ports.set(id, {name, interfaces});
     };
     for (const link of links) {
+      if (!isActiveCable(link)) {
+        cables.push(link);
+        continue;
+      }
       const a = byId.get(link.a);
       const b = byId.get(link.b);
       const divide = divisions.has(link.id);
@@ -198,7 +306,7 @@ const EthernetGraph = (() => {
       if (replacements.has(b.id)) recordPort(b, type);
       if (type !== link.type) changes.push({id: link.id, from: link.type, to: type, meters: link.meters});
       if (!divide) {
-        cables.push({...link, type});
+        cables.push(type === link.type ? link : {...link, type, autoType: false});
         continue;
       }
       const device = {
@@ -209,35 +317,26 @@ const EthernetGraph = (() => {
       recordPort(device, type);
       recordPort(device, type);
       cables.push(
-        {id: `${link.id}а`, a: a.id, b: device.id, type, meters: link.meters / 2},
-        {id: `${link.id}б`, a: device.id, b: b.id, type, meters: link.meters / 2}
+        {id: `${link.id}а`, a: a.id, b: device.id, portA: link.portA, type, meters: link.meters / 2},
+        {id: `${link.id}б`, a: device.id, b: b.id, portB: link.portB, type, meters: link.meters / 2}
       );
     }
     return {devices: updatedDevices, links: cables, changes, ports};
   }
 
   function recommend(devices, links, margin) {
+    const active = links.filter(isActiveCable);
+    if (active.some(needsParameters)) return {missingParameters: true};
     const baseline = analyze(devices, links, margin);
-    if (baseline.cycles.length || baseline.pairs.some(pair => pair.status === "disconnected") ||
-      devices.some(device => !links.some(link => link.a === device.id || link.b === device.id))) {
+    if (baseline.cycles.length || baseline.pairs.some(pair => pair.status === "disconnected")) {
       return {blocked: true};
     }
     const failed = baseline.pairs.filter(pair => violations(pair).length);
     const relevant = new Set(failed.flatMap(pair => pair.links.map(link => link.id)));
     const badCable = link => segmentIssues(link, false).length > 0;
-    const eligible = links.filter(link => relevant.has(link.id) || badCable(link) ||
+    const eligible = active.filter(link => relevant.has(link.id) || badCable(link) ||
       (link.type === "10BASE-FB" && [link.a, link.b].some(id => devices.some(device => device.id === id && device.type !== "hub"))));
-    const severity = result => Math.max((result.pdv ?? 0) / limits.pdv, (result.pvv ?? 0) / limits.pvv);
-
-    let cable = null;
-    for (const link of eligible) {
-      for (const type of Object.keys(media)) {
-        if (type === link.type || media[type].max < link.meters) continue;
-        const updated = links.map(item => item === link ? {...item, type} : item);
-        const result = assess(devices, updated, margin);
-        if (result && (!cable || severity(result) < severity(cable.result))) cable = {link, type, result};
-      }
-    }
+    const cable = bestCableReplacement(devices, links, margin, eligible, Object.keys(media));
 
     const pilots = [
       ...devices.filter(device => device.type === "hub" && eligible.some(link => link.a === device.id || link.b === device.id)).map(hub => ({hub})),
@@ -262,5 +361,5 @@ const EthernetGraph = (() => {
     return {cable, switches};
   }
 
-  return {sample, analyze, violations, recommend, switchPlan};
+  return {sample, analyze, violations, recommend, switchPlan, fromBuilder, isWired, isActiveCable, cableIssues, estimateCables, defaultScale};
 })();

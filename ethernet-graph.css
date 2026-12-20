@@ -3,6 +3,20 @@
   flex-wrap: wrap;
 }
 
+.eg-import-note {
+  margin: 0 8px 8px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.eg-import-note input {
+  width: 100px;
+}
+
 .eg-tools, .eg-fields {
   display: flex;
   align-items: end;
@@ -99,6 +113,29 @@
 .eg-switch {
   border-color: #609892;
   background: #e0f3ef;
+}
+
+.eg-router, .eg-ap {
+  background: #e8ecfa;
+  border-color: #9c9ac6;
+}
+
+.eg-internet {
+  background: #f0f3f6;
+  border-color: #a7b6c8;
+}
+
+.eg-canvas line.eg-wifi, .eg-canvas line.eg-disabled-link {
+  stroke-dasharray: 6 5;
+}
+
+.eg-canvas .eg-disabled-link {
+  opacity: .58;
+}
+
+.eg-inspector input[type="checkbox"] {
+  min-height: 0;
+  margin: 0;
 }
 
 .eg-apply {

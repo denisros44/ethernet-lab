@@ -5,6 +5,7 @@ const HomeNetwork = (() => {
     internet:{label:"Интернет",ports:1},
     router:{label:"Роутер",ports:4},
     switch:{label:"Коммутатор",ports:5},
+    hub:{label:"Концентратор",ports:4},
     ap:{label:"Точка Wi-Fi",ports:1},
     client:{label:"Устройство",ports:1}
   };
@@ -20,11 +21,73 @@ const HomeNetwork = (() => {
     ...(type==="internet"?{online:true}:{})
   });
   const ends = link=>[[link.a,link.portA],[link.b,link.portB]];
-  const portNames=node=>node.type==="router"?["WAN",...Array.from({length:hardware.router.ports},(_,i)=>`LAN ${i+1}`)]:
-    Array.from({length:hardware[node.type].ports},(_,i)=>`LAN ${i+1}`);
+  const portNames=node=>[
+    ...(node.type==="router"?["WAN"]:[]),
+    ...Array.from({length:node.lanPorts??hardware[node.type].ports},(_,i)=>`LAN ${i+1}`)
+  ];
   const usedPorts=(network,id)=>new Set(network.links.flatMap(link=>ends(link).filter(([nodeId])=>nodeId===id).map(([,port])=>port)));
   const freePorts=(network,node)=>portNames(node).filter(port=>!usedPorts(network,node.id).has(port));
   const radio=node=>node&&(node.type==="router"||node.type==="ap");
+  const canvasSize=network=>({
+    width:Math.max(800,...network.devices.map(node=>node.x+54)),
+    height:Math.max(414,...network.devices.map(node=>node.y+66))
+  });
+
+  function fromCalculation({devices,links}) {
+    const minX=Math.min(...devices.map(node=>node.x));
+    const minY=Math.min(...devices.map(node=>node.y));
+    const nodes=devices.map(input=>{
+      const {id,type,name,x,y,homeSettings}=input;
+      const node=device(id,type==="pc"?"client":type,name,Math.round((x-minX)*0.82)+68,Math.round((y-minY)*0.85)+60);
+      return {...node,...homeSettings};
+    });
+    const byId=new Map(nodes.map(node=>[node.id,node]));
+    const used=new Map(nodes.map(node=>[node.id,new Set()]));
+    const cables=links.filter(link=>link.kind!=="wifi").map((link,i)=>({
+      id:i+1,a:link.a,b:link.b,enabled:link.enabled!==false,
+      portA:link.portA,portB:link.portB,
+      ethernet:{
+        type:link.type??null,meters:Number.isFinite(link.meters)?link.meters:null,
+        autoLength:link.autoLength===true,autoType:link.autoType===true
+      }
+    }));
+
+    for (const link of cables) {
+      for (const [end,other,field] of [[link.a,link.b,"portA"],[link.b,link.a,"portB"]]) {
+        const node=byId.get(end);
+        const ports=used.get(end);
+        const requested=link[field];
+        let port=Number.isSafeInteger(requested)&&requested>0?`LAN ${requested}`:requested;
+        if (port===undefined&&node.type==="router"&&byId.get(other).type==="internet") port="WAN";
+        const supported=port==="WAN"?node.type==="router":/^LAN [1-9]\d*$/.test(port??"");
+        link[field]=supported&&!ports.has(port)?port:null;
+        if (link[field]) ports.add(port);
+      }
+    }
+    for (const link of cables) {
+      for (const [id,field] of [[link.a,"portA"],[link.b,"portB"]]) {
+        const ports=used.get(id);
+        if (link[field]) continue;
+        let number=1;
+        while (ports.has(`LAN ${number}`)) number++;
+        link[field]=`LAN ${number}`;
+        ports.add(link[field]);
+      }
+    }
+    for (const node of nodes) {
+      const required=Math.max(0,...[...used.get(node.id)].filter(port=>port!=="WAN").map(port=>Number(port.slice(4))));
+      if (required>hardware[node.type].ports) node.lanPorts=required;
+    }
+    for (const link of links) {
+      if (link.kind!=="wifi") continue;
+      const client=byId.get(link.a), ap=byId.get(link.b);
+      if (client.type!=="client"||!radio(ap)) continue;
+      client.medium="wifi";
+      client.ap=ap.id;
+      if (link.enabled===false) ap.wifi=false;
+    }
+    return {version:1,calculation:true,devices:nodes,links:cables};
+  }
   function demo() {
     const devices=[
       device(1,"internet","Провайдер",105,194),
@@ -40,15 +103,19 @@ const HomeNetwork = (() => {
   }
 
   function validate(raw) {
+    const calculation=raw?.calculation===true;
     if (raw?.version!==1||!Array.isArray(raw.devices)||!Array.isArray(raw.links)||
-        raw.devices.length>maxDevices||raw.links.length>maxLinks) throw Error("Выбери JSON-файл схемы Ethernet Lab.");
+        (!calculation&&(raw.devices.length>maxDevices||raw.links.length>maxLinks))) throw Error("Выбери JSON-файл схемы Ethernet Lab.");
     const entries=new Map();
     const idOk=value=>Number.isSafeInteger(value)&&value>0&&value<1000000000;
     for(const input of raw.devices) {
       if(!input||!idOk(input.id)||entries.has(input.id)||!Object.hasOwn(hardware,input.type)||
-         typeof input.name!=="string"||!input.name.trim()||input.name.length>36||
+         typeof input.name!=="string"||!input.name.trim()||(!calculation&&input.name.length>36)||
          !Number.isFinite(input.x)||!Number.isFinite(input.y)) throw Error("В файле есть некорректное устройство.");
-      const node=device(input.id,input.type,input.name.trim(),bounded(input.x,54,746),bounded(input.y,52,348));
+      const node=device(input.id,input.type,input.name.trim(),bounded(input.x,54,calculation?Infinity:746),bounded(input.y,52,calculation?Infinity:348));
+      if (calculation&&Number.isSafeInteger(input.lanPorts)&&input.lanPorts>0&&input.lanPorts<=Math.max(raw.links.length,48)) {
+        node.lanPorts=input.lanPorts;
+      }
       if(radio(node)) {
         if(typeof input.ssid!=="string"||!input.ssid.trim()||input.ssid.length>32)
           throw Error("У точки Wi-Fi должен быть SSID от 1 до 32 символов.");
@@ -74,9 +141,14 @@ const HomeNetwork = (() => {
       }
       ids.add(link.id);
       const {id,a,b,portA,portB}=link;
-      return {id,a,b,portA,portB,enabled:link.enabled!==false};
+      const cable={id,a,b,portA,portB,enabled:link.enabled!==false};
+      if (link.ethernet&&(link.ethernet.type===null||Object.hasOwn(media,link.ethernet.type))) {
+        const {type,meters,autoLength,autoType}=link.ethernet;
+        cable.ethernet={type,meters:Number.isFinite(meters)?meters:null,autoLength:autoLength===true,autoType:autoType===true};
+      }
+      return cable;
     });
-    return {version:1,devices:[...entries.values()],links};
+    return {version:1,...(calculation?{calculation}:{}),devices:[...entries.values()],links};
   }
 
   function analyze(network) {
@@ -114,6 +186,7 @@ const HomeNetwork = (() => {
       let loop=false;
       for(let i=0;i<queue.length;i++) {
         const at=queue[i], prior=seen.get(at);
+        if(at!==start&&byId.get(at).type==="client") continue;
         for(const hop of wired.get(at)??[]) {
           if(prior?.from===hop.to&&prior.id===hop.id&&prior.kind===hop.kind) continue;
           if(seen.has(hop.to)) {loop=true;continue;}
@@ -161,5 +234,5 @@ const HomeNetwork = (() => {
     return {clients:network.devices.filter(node=>node.type==="client").map(check),cableIssues};
   }
 
-  return {hardware,maxDevices,maxLinks,device,clone,demo,validate,portNames,freePorts,radio,analyze};
+  return {hardware,maxDevices,maxLinks,device,clone,demo,validate,portNames,freePorts,radio,analyze,canvasSize,fromCalculation};
 })();
