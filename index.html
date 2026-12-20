@@ -9,16 +9,19 @@
 <script defer src="failure-model.js"></script><script defer src="failure.js"></script>
 </head>
 <body>
-<header><div class="shell head"><div class="brand"><span class="mark">EL</span>Ethernet Lab</div><small>Учебная лаборатория по сетям</small></div></header>
-<main class="shell">
+<header><div class="shell head">
+<div class="brand"><svg class="brand-icon" viewBox="0 0 28 25" aria-hidden="true"><path d="M5 19l9-13 9 13"/><circle cx="5" cy="19" r="3.1"/><circle cx="14" cy="6" r="3.1"/><circle cx="23" cy="19" r="3.1"/></svg>Ethernet Lab</div>
 <nav class="mode-nav" aria-label="Режим работы">
 <button id="mode-ethernet" type="button" aria-controls="ethernet-mode" aria-pressed="true">Расчёт Ethernet</button>
 <button id="mode-failure" type="button" aria-controls="failure-mode" aria-pressed="false">Сеть под отказом</button>
-</nav>
+</nav></div></header>
+<main class="shell">
 <div id="ethernet-mode">
-<section class="intro"><p class="eyebrow">ЛАБОРАТОРНАЯ №4 · МОДЕЛЬ 2</p><h1>Проверка сети Ethernet</h1><p>Соберите цепочку сегментов и проверьте задержку сигнала и сокращение межкадрового интервала.</p></section>
-<section class="panel">
+<section class="page-head">
+<div><h1>Проверка сети Ethernet</h1><p>Лабораторная №4 · Модель 2 · 10 Мбит/с</p></div>
 <div class="toolbar"><label>Учебная схема <select id="preset"><option value="over">7 сегментов · исходная</option><option value="fixed">7 сегментов · исправленная</option><option value="mixed">Смешанная цепочка</option><option value="custom">Новая схема</option></select></label><div class="buttons"><button id="baseline">Запомнить «до»</button><button id="run" class="primary">Проверить сеть</button></div></div>
+</section>
+<section class="panel network-panel" aria-label="Редактор схемы Ethernet">
 <div class="topology-scroll"><div id="topology" class="topology" aria-label="Схема сети"></div></div>
 <div class="editor" id="editor"></div>
 </section>
@@ -27,33 +30,30 @@
 <section class="panel"><div class="panel-title"><h2>Задержка и длина</h2><p id="chart-note"></p></div><div id="chart"></div></section>
 <section class="panel"><div class="panel-title"><h2>До и после</h2><p>Запомните результат и измените один параметр.</p></div><div id="comparison"></div></section>
 </div>
-<section class="panel calculations"><div class="panel-title"><h2>Расчёт по сегментам</h2><p>SDV = база + длина × коэффициент. Последний сегмент не входит в сумму PVV.</p></div><div class="table-wrap" id="calculation"></div></section>
+<section class="panel calculations"><div class="panel-title table-heading">
+<h2>Расчёт по сегментам</h2><div class="direction" id="ethernet-direction"><span>Направление</span><button data-view="0" aria-pressed="true">ПК A → ПК B</button><button data-view="1" aria-pressed="false">ПК B → ПК A</button></div><p title="Конечный сегмент не входит в сумму PVV">SDV = база + длина × коэффициент</p>
+</div><div class="table-wrap" id="calculation"></div></section>
 <footer>Учебная линейная топология · IEEE 802.3-2012, §13.4 · ЛР №4</footer>
 </div>
 <div id="failure-mode" hidden>
-<section class="intro">
-<p class="eyebrow">ЛАБОРАТОРНАЯ ПО КОММУТАЦИИ · ВАРИАНТ 8</p>
-<h1>Сеть под отказом</h1>
-<p>Отключите линию и посмотрите, какой путь доступен после перестроения STP.</p>
-</section>
-<section class="panel fail-workbench" aria-label="Стенд отказоустойчивости">
+<section class="page-head">
+<div><h1>Сеть под отказом</h1><p>Лабораторная по коммутации · Вариант 8</p></div>
 <div class="toolbar fail-controls">
 <label>VLAN на схеме<select id="failure-vlan"><option value="A">A · VLAN 757</option><option value="B">B · VLAN 480</option></select></label>
 <label>Корневой мост<select id="failure-root"><option>SW1</option><option>SW2</option><option>SW3</option><option>SW4</option></select></label>
 <label>Откуда<select id="failure-from"></select></label>
 <label>Куда<select id="failure-to"></select></label>
-<button id="failure-reset" type="button">Восстановить линии</button>
+<button id="failure-reset" class="primary" type="button">Восстановить линии</button>
 </div>
-<div class="fail-grid">
-<div class="fail-schematic">
+</section>
+<section class="fail-grid" aria-label="Стенд отказоустойчивости">
+<div class="panel fail-schematic">
 <div id="failure-diagram"></div>
 <div class="fail-legend"><span><i class="used"></i>Путь между ПК</span><span><i class="forward"></i>Передача</span><span><i class="blocked"></i>Резерв STP</span><span><i class="down"></i>Отключение</span></div>
 </div>
-<div class="fail-switchboard">
+<div class="panel fail-switchboard">
 <h2>Физические линии</h2>
-<p>Нажмите на линию, чтобы переключить её состояние.</p>
 <div id="failure-links"></div>
-</div>
 </div>
 </section>
 <section id="failure-summary" class="stats" aria-live="polite"></section>
@@ -61,8 +61,10 @@
 <section class="panel failure-result"><div class="panel-title"><h2>Путь до и после</h2><p>«До» — все линии включены. «После» — текущая схема.</p></div><div id="failure-paths"></div></section>
 <section class="panel failure-result"><div class="panel-title"><h2>Связность ПК</h2><p>Доступность на уровне L2 после перестроения.</p></div><div id="failure-matrix" class="table-wrap"></div></section>
 </div>
-<section class="panel calculations"><div class="panel-title"><h2>Роли портов STP</h2><p>На схеме с EtherChannel две физические линии входят в один Port-channel.</p></div><div id="failure-roles" class="table-wrap"></div></section>
-<section class="panel fail-audit"><div class="toolbar"><div><h2>Проверка одиночных отказов</h2><p>Каждый опыт начинается с полностью исправной схемы.</p></div><button id="failure-audit" class="primary" type="button">Проверить все линии</button></div><div id="failure-audit-results" class="table-wrap" aria-live="polite"><p class="empty">Запустите проверку, чтобы сравнить результаты по шести линиям.</p></div></section>
+<section class="panel calculations"><div class="panel-title table-heading">
+<h2>Роли портов STP</h2><div class="audit-action"><span>Проверка одиночных отказов</span><button id="failure-audit" class="primary" type="button">Проверить все линии</button></div>
+</div><div id="failure-roles" class="table-wrap"></div></section>
+<section id="failure-audit-panel" class="panel fail-audit" hidden><div class="panel-title"><h2>Результаты одиночных отказов</h2><p>Каждый опыт начинается с полностью исправной схемы.</p></div><div id="failure-audit-results" class="table-wrap" aria-live="polite"></div></section>
 <footer>Учебная модель STP · одинаковая стоимость логических линий · состояние после сходимости</footer>
 </div>
 </main></body></html>
