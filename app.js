@@ -1,5 +1,5 @@
 const el = id => document.getElementById(id);
-const fmt = n => n===null ? "—" : new Intl.NumberFormat("ru",{maximumFractionDigits:4}).format(n);
+const fmt = (n, maximumFractionDigits = 4) => n===null ? "—" : new Intl.NumberFormat("ru",{maximumFractionDigits}).format(n);
 const roleNames = ["Начальный", "Промежуточный", "Конечный"];
 let chain = copy(examples.over);
 let selected = 3;
@@ -31,7 +31,28 @@ function renderResults() {
     ${result.routes[view].rows.map(r=>`<tr class="${r.i===selected?"row-selected":""}"><th scope="row">S${r.i+1}</th><td title="${roleNames[r.role]}">${deviceName(r.i+view)} — ${deviceName(r.i+1-view)}</td><td>${fmt(Number.isFinite(chain[r.i].meters)?chain[r.i].meters:null)}</td><td>${fmt(r.base)}</td><td>${fmt(r.rate)}</td><td>${fmt(r.delay)}</td><td>${fmt(r.shrink)}</td></tr>`).join("")}</tbody>
     <tfoot><tr><th colspan="2">Итого · запас PDV ${margin}</th><td>${fmt(chain.every(item=>Number.isFinite(item.meters))?precise(chain.reduce((sum,item)=>sum+item.meters,0)):null)}</td><td>—</td><td>—</td><td>${fmt(result.routes[view].pdv)}</td><td>${fmt(result.routes[view].pvv)}</td></tr></tfoot></table>`;
   el("comparison").innerHTML = saved ? `<table><thead><tr><th>Показатель</th><th>До</th><th>Сейчас</th><th>Разница</th></tr></thead><tbody>${["pdv","pvv"].map(k=>`<tr><th>${k.toUpperCase()}</th><td>${fmt(saved[k])}</td><td>${fmt(result[k])}</td><td>${fmt(result[k]===null||saved[k]===null?null:precise(result[k]-saved[k]))}</td></tr>`).join("")}</tbody></table>` : `<div class="comparison-empty"><svg viewBox="0 0 32 40" aria-hidden="true"><path d="M5 2h13l9 9v26H5z M18 2v10h9 M10 18h12 M10 23h12 M10 28h8"/></svg><p>Нажмите «Запомнить „до“»,<br> чтобы начать сравнение.</p></div>`;
+  renderLengthBudget();
   renderChart();
+}
+
+function renderLengthBudget() {
+  const segmentName = `S${selected + 1}`;
+  const budget = lengthBudget(chain, selected, margin);
+  const output = el("length-budget");
+  if (budget.blockers) {
+    output.textContent = `${segmentName} · подбор длины недоступен. ${budget.blockers.join(" ")}`;
+    return;
+  }
+
+  const length = chain[selected].meters;
+  const difference = precise(budget.meters - length);
+  let advice = "";
+  if (Number.isFinite(length) && length > 0) {
+    if (difference < 0) advice = ` Сократите на ${fmt(-difference, 8)} м.`;
+    else if (difference > 0) advice = ` Осталось ${fmt(difference, 8)} м по длине.`;
+    else advice = " Текущая длина на пределе.";
+  }
+  output.textContent = `${segmentName} · допустимая длина до ${fmt(budget.meters)} м с шагом 0,01 м. Ограничение — ${budget.constraint}.${advice}`;
 }
 
 function renderChart() {

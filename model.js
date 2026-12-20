@@ -17,16 +17,22 @@ const examples = {
 };
 const precise = n => Number(n.toFixed(8));
 
+function segmentIssues(segment, terminal) {
+  const cable = media[segment.type];
+  if (!cable) throw new RangeError("Неизвестный тип сегмента");
+  const issues = [];
+  if (!Number.isFinite(segment.meters) || segment.meters <= 0) issues.push("укажите положительную длину.");
+  if (segment.meters > cable.max) issues.push(`длина ${segment.meters} м превышает предел ${cable.max} м.`);
+  if (terminal && cable.base[0] === null) issues.push("10BASE-FB применяется между повторителями.");
+  return issues;
+}
+
 function evaluate(segments, margin=0) {
   if (segments.length < 2) throw new RangeError("Нужно не менее двух сегментов");
-  const issues = [];
-  segments.forEach((s,i) => {
-    const m = media[s.type];
-    if (!m) throw new RangeError("Неизвестный тип сегмента");
-    if (!Number.isFinite(s.meters) || s.meters <= 0) issues.push({i, text:`S${i+1}: укажите положительную длину.`});
-    if (s.meters > m.max) issues.push({i, text:`S${i+1}: длина ${s.meters} м превышает предел ${m.max} м.`});
-    if ((i===0 || i===segments.length-1) && m.base[0]===null) issues.push({i,text:`S${i+1}: 10BASE-FB применяется между повторителями.`});
-  });
+  const issues = segments.flatMap((segment, i) =>
+    segmentIssues(segment, i === 0 || i === segments.length - 1)
+      .map(message => ({i, text: `${segment.id ?? `S${i + 1}`}: ${message}`}))
+  );
   const direction = reverse => {
     const rows = segments.map((_,j) => {
       const i = reverse ? segments.length-1-j : j;
@@ -47,4 +53,39 @@ function evaluate(segments, margin=0) {
   const pdv = max("pdv");
   const pvv = max("pvv");
   return {pdv,pvv,routes,issues,ok:!issues.length && pdv!==null && pvv!==null && pdv<=limits.pdv && pvv<=limits.pvv};
+}
+
+function lengthBudget(segments, index, margin) {
+  const candidate = copy(segments);
+  const selected = candidate[index];
+  const cableLimit = media[selected.type].max;
+  const check = centimeters => {
+    selected.meters = centimeters / 100;
+    return evaluate(candidate, margin);
+  };
+  const minimum = check(1);
+  const blockers = minimum.issues.map(issue => issue.text);
+  if (minimum.pvv > limits.pvv) {
+    blockers.push(`PVV выше ${limits.pvv} бит. инт. Изменение длины при том же типе кабеля не снизит PVV.`);
+  }
+  if (minimum.pdv > limits.pdv) {
+    blockers.push(`PDV выше ${limits.pdv} бит. инт. даже при длине 0,01 м.`);
+  }
+  if (blockers.length) return {blockers};
+
+  const upper = cableLimit * 100;
+  const atCableLimit = check(upper);
+  if (atCableLimit.ok) {
+    return {meters: cableLimit, constraint: atCableLimit.pdv === limits.pdv ? "предел кабеля и PDV" : "предел для типа кабеля"};
+  }
+
+  // Find the last safe centimeter using the same two-direction check as the calculator.
+  let low = 1;
+  let high = upper;
+  while (low + 1 < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (check(middle).ok) low = middle;
+    else high = middle;
+  }
+  return {meters: low / 100, constraint: "предел PDV"};
 }

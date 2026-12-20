@@ -17,3 +17,9 @@ table{width:100%;border:1px solid var(--line);border-collapse:collapse;font-vari
 @media(max-width:600px){.shell{width:calc(100% - 16px)}.head{align-items:start;flex-wrap:wrap;gap:5px;padding-block:6px}.mode-nav button{padding-inline:9px}.stats,.lower{grid-template-columns:1fr}.metric{min-height:0}.editor .editor-buttons{margin-left:0}.page-head{padding-inline:2px}.table-heading .direction{flex-wrap:wrap}}
 [hidden]{display:none!important}
 .wire{flex-basis:95px}
+.length-budget{
+  padding:8px 12px;
+  border-top:1px solid var(--line);
+  color:var(--muted);
+  font-size:12px;
+}

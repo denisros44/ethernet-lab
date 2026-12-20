@@ -1,0 +1,177 @@
+.eg-mode {
+  margin: 10px 0 0;
+  flex-wrap: wrap;
+}
+
+.eg-tools, .eg-fields {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.eg-tools {
+  padding: 9px 12px;
+}
+
+.eg-tools p, .eg-details > p {
+  color: var(--muted);
+}
+
+.eg-inspector {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.eg-fields > strong {
+  align-self: center;
+  margin-right: 4px;
+}
+
+#eg-connect[aria-pressed="true"], .eg-pair[aria-pressed="true"] {
+  border-color: var(--blue);
+  color: #12489f;
+  background: #e5efff;
+}
+
+#eg-length {
+  width: 90px;
+}
+
+.eg-scroll {
+  overflow: auto;
+  max-height: 65vh;
+  border-block: 1px solid var(--line);
+}
+
+.eg-canvas {
+  position: relative;
+  min-width: 100%;
+  background: radial-gradient(circle, #c0cfe2 1px, transparent 1px) #f3f8ff;
+  background-size: 15px 15px;
+}
+
+.eg-canvas svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.eg-canvas line {
+  stroke: #7388a5;
+  stroke-width: 2;
+}
+
+.eg-canvas .eg-route {
+  stroke: var(--blue);
+  stroke-width: 4;
+}
+
+.eg-canvas .eg-picked {
+  stroke: #bd550f;
+  stroke-width: 4;
+}
+
+.eg-node, .eg-wire {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.eg-node {
+  width: 148px;
+  min-height: 38px;
+  background: #edf4ff;
+  border-color: #9ab1d1;
+  cursor: grab;
+  touch-action: none;
+  overflow-wrap: anywhere;
+}
+
+.eg-node:active {
+  cursor: grabbing;
+}
+
+.eg-hub {
+  background: #ddeaff;
+}
+
+.eg-switch {
+  border-color: #609892;
+  background: #e0f3ef;
+}
+
+.eg-apply {
+  margin: 8px 0;
+  color: #12489f;
+  border-color: #7c9bd0;
+}
+
+.eg-wire {
+  min-height: 21px;
+  font-size: 11px;
+  background: #fff;
+  white-space: nowrap;
+}
+
+.eg-canvas [aria-pressed="true"] {
+  border-color: var(--blue);
+  outline: 1px solid var(--blue);
+}
+
+.eg-empty {
+  padding: 22px;
+  color: var(--muted);
+}
+
+.eg-report {
+  margin-top: 9px;
+}
+
+.eg-pair {
+  min-height: 22px;
+  text-align: left;
+}
+
+.eg-details {
+  border-top: 1px solid var(--line);
+  padding: 10px 12px;
+}
+
+.eg-details h3 {
+  margin: 0 0 4px;
+}
+
+.eg-details h4 {
+  margin: 12px 0 4px;
+}
+
+.eg-issues {
+  margin: 0 0 8px;
+  color: var(--red);
+}
+
+.eg-invalid {
+  color: var(--red);
+  background: #fff0f1;
+  border-color: #b96c79;
+  font-weight: 700;
+}
+
+.eg-canvas .eg-invalid-wire {
+  stroke: var(--red);
+  stroke-width: 4;
+}
+
+.eg-node small {
+  display: block;
+  font-size: 10px;
+}
+
+#eg-advice-results h4 {
+  margin: 10px 0 4px;
+}
+
+#eg-advice-results p + p {
+  margin-top: 4px;
+}

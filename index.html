@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ethernet Lab</title>
-<link rel="stylesheet" href="style.css">
-<script defer src="model.js"></script><script defer src="app.js"></script>
+<link rel="stylesheet" href="style.css?v=2">
+<script defer src="model.js?v=3"></script><script defer src="app.js?v=2"></script>
+<link rel="stylesheet" href="ethernet-graph.css?v=3">
+<script defer src="ethernet-graph-model.js?v=3"></script><script defer src="ethernet-graph.js?v=3"></script>
 <link rel="stylesheet" href="failure.css">
 <script defer src="failure-model.js"></script><script defer src="failure.js"></script>
 <link rel="stylesheet" href="topology.css">
@@ -22,6 +24,11 @@
 </nav></div></header>
 <main class="shell">
 <div id="ethernet-mode">
+<div class="eg-mode direction" role="group" aria-label="Тип схемы Ethernet">
+  <button id="eg-branch" type="button" aria-controls="eg-panel" aria-pressed="false">Разветвлённая схема</button>
+  <button id="eg-linear" type="button" aria-controls="ethernet-linear" aria-pressed="true">Линейная цепочка</button>
+</div>
+<div id="ethernet-linear">
 <section class="page-head">
 <div><h1>Проверка сети Ethernet</h1><p>Лабораторная №4 · Модель 2 · 10 Мбит/с</p></div>
 <div class="toolbar"><label>Учебная схема <select id="preset"><option value="over">7 сегментов · исходная</option><option value="fixed">7 сегментов · исправленная</option><option value="mixed">Смешанная цепочка</option><option value="custom">Новая схема</option></select></label><div class="buttons"><button id="baseline">Запомнить «до»</button><button id="run" class="primary">Проверить сеть</button></div></div>
@@ -29,6 +36,7 @@
 <section class="panel network-panel" aria-label="Редактор схемы Ethernet">
 <div class="topology-scroll"><div id="topology" class="topology" aria-label="Схема сети"></div></div>
 <div class="editor" id="editor"></div>
+<div class="length-budget" id="length-budget" role="status"></div>
 </section>
 <section id="results" aria-label="Результаты проверки" aria-live="polite"></section>
 <div class="lower">
@@ -39,6 +47,61 @@
 <h2>Расчёт по сегментам</h2><div class="direction" id="ethernet-direction"><span>Направление</span><button data-view="0" aria-pressed="true">ПК A → ПК B</button><button data-view="1" aria-pressed="false">ПК B → ПК A</button></div><p title="Конечный сегмент не входит в сумму PVV">SDV = база + длина × коэффициент</p>
 </div><div class="table-wrap" id="calculation"></div></section>
 <footer>Учебная линейная топология · IEEE 802.3-2012, §13.4 · ЛР №4</footer>
+</div>
+<div id="eg-panel" hidden>
+  <section class="page-head">
+    <h1>Разветвлённая схема Ethernet</h1>
+    <div class="toolbar">
+      <label>Шаблон<select id="eg-template">
+        <option value="4">Схема 4 · четыре узла</option>
+        <option value="3">Схема 3 · три узла</option>
+        <option value="empty">Пустая схема</option>
+      </select></label>
+      <button id="eg-load" type="button">Загрузить шаблон</button>
+    </div>
+  </section>
+  <section class="panel eg-editor" aria-label="Редактор разветвлённой схемы">
+    <div class="eg-tools">
+      <button id="eg-add-pc" type="button">+ ПК</button>
+      <button id="eg-add-hub" type="button">+ Концентратор</button>
+      <button id="eg-add-switch" type="button">+ Коммутатор</button>
+      <button id="eg-connect" type="button" aria-pressed="false">Соединить</button>
+      <p id="eg-hint" role="status"></p>
+    </div>
+    <div id="eg-scroll" class="eg-scroll">
+      <div id="eg-canvas" class="eg-canvas" aria-label="Устройства и сегменты"></div>
+    </div>
+    <div class="eg-tools eg-inspector">
+      <div id="eg-selection" class="eg-fields">
+        <strong id="eg-object"></strong>
+        <label id="eg-name-field">Имя устройства<input id="eg-name" type="text"></label>
+        <div id="eg-link-fields" class="eg-fields">
+          <label>Тип среды<select id="eg-medium"></select></label>
+          <label>Длина, м<input id="eg-length" type="number" min="0.01" step="any"></label>
+        </div>
+        <button id="eg-remove" type="button">Удалить выбранное</button>
+      </div>
+      <p id="eg-no-selection">Выберите устройство или сегмент.</p>
+      <label>Запас PDV<select id="eg-margin"><option value="0">0 бит. инт.</option><option value="5">5 бит. инт.</option></select></label>
+    </div>
+  </section>
+  <section class="panel eg-report" aria-labelledby="eg-report-title">
+    <div class="panel-title"><h2 id="eg-report-title">Проверка всех пар ПК</h2><p id="eg-summary" role="status" tabindex="-1"></p></div>
+    <ul id="eg-issues" class="eg-issues" hidden></ul>
+    <div class="table-wrap">
+      <table id="eg-pairs" hidden>
+        <thead><tr><th scope="col">Пара интерфейсов</th><th scope="col">Сегментов</th><th scope="col">Макс. PDV<br>Предел 575</th><th scope="col">Макс. PVV<br>Предел 49</th><th scope="col">Результат</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="eg-details" class="eg-details" hidden></div>
+    <div id="eg-advice" class="eg-details" hidden>
+      <button id="eg-recommend" type="button" class="primary">Подобрать исправление</button>
+      <div id="eg-advice-results" role="status"></div>
+    </div>
+  </section>
+  <footer>Шаблоны по практической работе № 3 · PDV и PVV в битовых интервалах</footer>
+</div>
 </div>
 <div id="failure-mode" hidden>
 <section class="page-head">
