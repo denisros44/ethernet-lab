@@ -1,0 +1,32 @@
+.builder-layout{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(255px,1fr);gap:10px}
+.builder-heading,.builder-tools,.builder-connect,.builder-check-controls{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.builder-heading{justify-content:space-between;align-items:center}
+.builder-canvas{display:grid;min-height:132px;overflow:auto;border-block:1px solid var(--line);background-color:#f5faff;background-image:linear-gradient(#dbe7f25f 1px,transparent 1px),linear-gradient(90deg,#dbe7f25f 1px,transparent 1px);background-size:12px 12px}
+.builder-canvas svg{display:block;width:100%;min-width:500px;min-height:125px}
+.builder-empty{margin:auto;padding:16px;text-align:center;color:var(--muted)}
+.builder-node,.builder-cable{cursor:pointer;outline:none}
+.builder-node rect{fill:#fff;stroke:#2e4c76;stroke-width:2}.builder-node path{fill:none;stroke:#2e4c76;stroke-width:2}.builder-node text{font-weight:750;fill:var(--text);font-size:13px}.builder-node .builder-kind{fill:var(--muted);font-size:10px;font-weight:500}.builder-node .indicator{fill:#2e4c76}.builder-node:is(:focus-visible,.selected,.route) rect{fill:#e2edff;stroke:var(--blue);stroke-width:3}
+.builder-cable .cable-hit{stroke:transparent;stroke-width:17}.builder-cable .cable-line{stroke:#456285;stroke-width:2.4;pointer-events:none}.builder-cable:is(:focus-visible,.selected) .cable-line{stroke:#486fbb;stroke-width:4}.builder-cable.route .cable-line{stroke:var(--blue);stroke-width:4}.builder-cable:is(.off,.error) .cable-line{stroke:#b52f40;stroke-dasharray:6 4}.builder-cable.error .cable-line{stroke-width:4}
+.builder-connect,.builder-check-controls{padding:9px 12px}.builder-connect label,.builder-check-controls label{min-width:116px}.builder-check-controls label:has(input){min-width:0}.builder-check-controls input[type=number]{width:75px}
+.builder-cable-list,.builder-detail{padding:0 12px 9px}.builder-cable-list{display:flex;flex-wrap:wrap;gap:4px}.builder-cable-list button[aria-pressed=true]{background:#e2edff;border-color:#789bd5}
+.builder-detail h3{margin:0 0 7px;font-size:15px}.builder-detail p{color:var(--muted);margin-bottom:5px}.builder-detail input[type=checkbox]{min-height:0;accent-color:var(--blue)}
+.builder-enabled{display:flex;align-items:center;gap:5px;margin-bottom:6px}.port-fields{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 7px;border:1px solid var(--line);border-radius:5px;padding:4px 7px 7px;min-width:0}.port-fields input,.port-fields select{width:100%;min-width:0}.port-fields legend{font-weight:680}
+.builder-message{margin:0 12px 7px;color:var(--muted)}.builder-message:empty{display:none}.builder-check{margin-top:9px}.builder-check .panel-title{padding-bottom:2px}.builder-idle,.builder-outcome{margin:0 12px 9px;color:var(--muted)}.builder-outcome{padding:7px 9px;border:1px solid var(--line);border-radius:5px}.builder-outcome p{margin:2px 0}.builder-outcome button{margin-top:4px}.builder-outcome.pass{background:#edf8ef;color:var(--green)}.builder-outcome.blocked{background:#fff0f1;color:var(--red)}.builder-outcome.loop,.builder-outcome.input{background:#fff6e8;color:#805009}.builder-path{font-weight:650}.builder-outcome strong{font-size:16px}
+@media(max-width:770px){.builder-layout{grid-template-columns:1fr}}
+.builder-node{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.builder-node.dragging{cursor:grabbing}
+#builder-port-count{max-width:85px}
+#builder-device-form>.builder-tools{margin-top:7px}
+[data-device-message]:not(:empty){margin-top:5px;color:var(--red)}
+.builder-node.node-switch .indicator path{fill:#315a9a;stroke:none}
+.builder-node.node-hub rect{fill:#f4ecff;stroke:#65498a}
+.builder-node.node-hub .indicator{fill:#65498a}
+.builder-node.node-hub:is(:focus-visible,.selected,.route) rect{fill:#ecdcff;stroke:#65498a}
+#builder-device-form>.builder-tools{padding-top:6px}
+.builder-radio{stroke:#6f599a;stroke-width:2;stroke-dasharray:6 5;pointer-events:none}
+.builder-radio.route{stroke:var(--blue);stroke-width:3.5}
+.builder-radio.error{stroke:#b52f40;stroke-width:3.5}
+.builder-node.node-ap rect{fill:#e2f5ee;stroke:#236e5a}
+.builder-node.node-ap path{stroke:#236e5a}
+.builder-node.node-ap .indicator{fill:#236e5a}
+#builder-device-form>label+label{margin-top:5px}

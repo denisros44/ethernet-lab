@@ -7,6 +7,10 @@
 <script defer src="model.js"></script><script defer src="app.js"></script>
 <link rel="stylesheet" href="failure.css">
 <script defer src="failure-model.js"></script><script defer src="failure.js"></script>
+<link rel="stylesheet" href="topology.css">
+<script defer src="topology-model.js"></script><script defer src="topology.js"></script>
+<link rel="stylesheet" href="home.css">
+<script defer src="home-model.js"></script><script defer src="home.js"></script>
 </head>
 <body>
 <header><div class="shell head">
@@ -14,6 +18,7 @@
 <nav class="mode-nav" aria-label="Режим работы">
 <button id="mode-ethernet" type="button" aria-controls="ethernet-mode" aria-pressed="true">Расчёт Ethernet</button>
 <button id="mode-failure" type="button" aria-controls="failure-mode" aria-pressed="false">Сеть под отказом</button>
+<button id="mode-topology" type="button" aria-controls="topology-mode" aria-pressed="false">Конструктор сети</button>
 </nav></div></header>
 <main class="shell">
 <div id="ethernet-mode">
@@ -66,5 +71,30 @@
 </div><div id="failure-roles" class="table-wrap"></div></section>
 <section id="failure-audit-panel" class="panel fail-audit" hidden><div class="panel-title"><h2>Результаты одиночных отказов</h2><p>Каждый опыт начинается с полностью исправной схемы.</p></div><div id="failure-audit-results" class="table-wrap" aria-live="polite"></div></section>
 <footer>Учебная модель STP · одинаковая стоимость логических линий · состояние после сходимости</footer>
+</div>
+<div id="topology-mode" hidden>
+<section class="page-head"><div><h1>Конструктор сети</h1><p>Собери схему и проверь, проходит ли трафик выбранной VLAN между ПК.</p></div>
+<div class="toolbar"><button type="button" id="topology-lan-demo">Пример LAN</button><button type="button" id="topology-demo">Пример: ошибка VLAN</button><button type="button" id="topology-wlan-demo">Пример Wi-Fi</button><button type="button" id="topology-new">Пустая схема</button></div></section>
+<div class="builder-layout">
+<section class="panel builder-main" aria-label="Редактор топологии">
+<div class="panel-title builder-heading"><div><h2>Топология</h2><p>Перетаскивай устройства по сетке. Можно двигать выбранное устройство стрелками.</p></div><div class="builder-tools"><button type="button" data-device="pc">+ ПК</button><button type="button" data-device="switch">+ Коммутатор</button><button type="button" data-device="hub">+ Концентратор</button><button type="button" data-device="ap">+ Точка доступа</button></div></div>
+<div id="builder-canvas" class="builder-canvas"></div>
+<form id="builder-connect" class="builder-connect">
+<label>От устройства<select id="builder-link-from"></select></label><label>Порт первого устройства<select id="builder-jack-from"></select></label><label>К устройству<select id="builder-link-to"></select></label><label>Порт второго устройства<select id="builder-jack-to"></select></label><button class="primary" type="submit">Соединить кабелем</button>
+</form>
+<p class="builder-message" id="builder-message" role="status"></p>
+</section>
+<aside class="panel builder-inspector"><div class="panel-title"><h2>Настройки схемы</h2><p>Выбери устройство или кабель на схеме.</p></div>
+<div id="builder-inspector"></div></aside>
+</div>
+<section class="panel builder-check">
+<div class="panel-title"><h2>Проверка связи на уровне L2</h2><p id="builder-test-hint"></p></div>
+<form id="builder-check" class="builder-check-controls">
+<label>Вид проверки<select id="builder-check-mode"><option value="lan">LAN · проводная</option><option value="vlan" selected>VLAN · по номеру</option><option value="wlan">WLAN · Wi-Fi</option></select></label>
+<label>Исходный ПК<select id="builder-source"></select></label><label>Порт исходного ПК<select id="builder-source-port"></select></label><label>Конечный ПК<select id="builder-target"></select></label><label>Порт конечного ПК<select id="builder-target-port"></select></label>
+<label id="builder-vlan-field">VLAN<input id="builder-vlan" type="number" min="1" max="4094" step="1" value="10" required></label>
+<button class="primary" type="submit">Проверить связь</button></form>
+<div id="builder-result" aria-live="polite"></div></section>
+<footer>Учебная модель L2 · Access передаёт кадры без тега · Trunk передаёт разрешённые VLAN с тегом</footer>
 </div>
 </main></body></html>
