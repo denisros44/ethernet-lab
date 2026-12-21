@@ -15,7 +15,7 @@ const EthernetGraph = (() => {
   function fromBuilder(network, home) {
     const nodes = home ? network.devices : network.nodes;
     const sourceDevices = new Map(nodes.map(node => [node.id, node]));
-    const devices = nodes.map(({id, name, type, x, y, medium, ssid, wifi, dhcp, online}, i) => ({
+    const devices = nodes.map(({id, name, type, x, y, medium, ssid, wifi, dhcp, online, homeSettings, portCount, wifiVlan}, i) => ({
       id, name, type: type === "client" ? "pc" : type,
       x: Number.isFinite(x) ? Math.round(35 + x * 1.15) : 95 + (i % 5) * 170,
       y: Number.isFinite(y) ? Math.round(15 + y * 1.1) : 55 + Math.floor(i / 5) * 85,
@@ -23,16 +23,21 @@ const EthernetGraph = (() => {
       ...(home ? {
         homeSettings: type === "client" ? {medium} : type === "router" ? {ssid, wifi, dhcp} :
           type === "ap" ? {ssid, wifi} : type === "internet" ? {online} : undefined
-      } : {})
+      } : {homeSettings: homeSettings && {...homeSettings}, l2Settings: {portCount, ssid, wifi, wifiVlan}})
     }));
+    const portAt = (link, id) => {
+      const number = link.jacks[id];
+      return sourceDevices.get(id).type === "router" ? TopologyLab.portLabel(sourceDevices.get(id), number) : number;
+    };
     const links = network.links.map(link => ({
       id: `S${link.id}`, a: link.a, b: link.b,
       type: link.ethernet?.type ?? null,
       meters: link.ethernet?.meters ?? null,
       autoLength: link.ethernet?.autoLength ?? true,
       autoType: link.ethernet?.autoType ?? true,
-      portA: home ? link.portA : link.jacks[link.a],
-      portB: home ? link.portB : link.jacks[link.b],
+      portA: home ? link.portA : portAt(link, link.a),
+      portB: home ? link.portB : portAt(link, link.b),
+      l2Ports: !home && link.ports ? structuredClone(link.ports) : undefined,
       enabled: link.enabled !== false,
       inactiveForWifi: home && [link.a, link.b].some(id => sourceDevices.get(id).medium === "wifi")
     }));
@@ -40,7 +45,7 @@ const EthernetGraph = (() => {
       const accessPoint = home ? (node.medium === "wifi" ? node.ap : null) : node.wifiAp;
       const ap = sourceDevices.get(accessPoint);
       if (!ap) continue;
-      links.push({id: `W${node.id}`, a: node.id, b: ap.id, kind: "wifi", type: null, meters: null, enabled: !home || ap.wifi !== false});
+      links.push({id: `W${node.id}`, a: node.id, b: ap.id, kind: "wifi", type: null, meters: null, enabled: ap.wifi !== false});
     }
     return {devices, links};
   }

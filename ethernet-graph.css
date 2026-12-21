@@ -165,6 +165,31 @@
   margin-top: 9px;
 }
 
+#eg-chart {
+  margin: 8px 0;
+  overflow: auto;
+  color: var(--muted);
+}
+
+#eg-chart svg {
+  display: block;
+  width: 100%;
+  min-width: 430px;
+  max-height: 220px;
+}
+
+#eg-baseline-details summary {
+  cursor: pointer;
+}
+
+#eg-baseline-links {
+  padding: 8px 0 0;
+}
+
+#eg-baseline-links p {
+  margin-bottom: 6px;
+}
+
 .eg-pair {
   min-height: 22px;
   text-align: left;

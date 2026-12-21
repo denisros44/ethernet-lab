@@ -36,15 +36,17 @@ function renderResults() {
 }
 
 function renderLengthBudget() {
-  const segmentName = `S${selected + 1}`;
-  const budget = lengthBudget(chain, selected, margin);
-  const output = el("length-budget");
+  el("length-budget").textContent = describeLengthBudget(chain, selected, margin);
+}
+
+function describeLengthBudget(segments, index, margin) {
+  const segmentName = segments[index].id ?? `S${index + 1}`;
+  const budget = lengthBudget(segments, index, margin);
   if (budget.blockers) {
-    output.textContent = `${segmentName} · подбор длины недоступен. ${budget.blockers.join(" ")}`;
-    return;
+    return `${segmentName} · подбор длины недоступен. ${budget.blockers.join(" ")}`;
   }
 
-  const length = chain[selected].meters;
+  const length = segments[index].meters;
   const difference = precise(budget.meters - length);
   let advice = "";
   if (Number.isFinite(length) && length > 0) {
@@ -52,19 +54,28 @@ function renderLengthBudget() {
     else if (difference > 0) advice = ` Осталось ${fmt(difference, 8)} м по длине.`;
     else advice = " Текущая длина на пределе.";
   }
-  output.textContent = `${segmentName} · допустимая длина до ${fmt(budget.meters)} м с шагом 0,01 м. Ограничение — ${budget.constraint}.${advice}`;
+  return `${segmentName} · допустимая длина до ${fmt(budget.meters)} м с шагом 0,01 м. Ограничение — ${budget.constraint}.${advice}`;
 }
 
 function renderChart() {
   const s = chain[selected];
-  const maximum = media[s.type].max;
   el("chart-note").textContent = `Сегмент S${selected+1} · ${s.type} · максимум PDV по двум направлениям`;
+  drawPdvChart(el("chart"), chain, selected, margin);
+}
+
+function drawPdvChart(output, segments, index, margin, direction = null) {
+  const s = segments[index];
+  const maximum = media[s.type].max;
+  const pdvAt = items => {
+    const result = evaluate(items, margin);
+    return direction === null ? result.pdv : result.routes[direction].pdv;
+  };
   const values = Array.from({length:21},(_,i)=>{
-    const candidate=copy(chain);
-    candidate[selected].meters=maximum*Math.max(i,.001)/20;
-    return evaluate(candidate,margin).pdv;
+    const candidate=copy(segments);
+    candidate[index].meters=maximum*Math.max(i,.001)/20;
+    return pdvAt(candidate);
   });
-  if(values.some(v=>v===null)){ el("chart").textContent="График появится после исправления параметров.";return; }
+  if(values.some(v=>v===null)){ output.textContent="График появится после исправления параметров.";return; }
   const low=Math.floor((Math.min(...values,limits.pdv)-5)/10)*10;
   const high=Math.ceil((Math.max(...values,limits.pdv)+5)/10)*10;
   const x = t=>49+600*t;
@@ -73,9 +84,9 @@ function renderChart() {
   const lines = Array.from({length:6},(_,i)=>low+(high-low)*i/5).map(v=>`<path d="M49 ${y(v)} H649" class="grid"/><text x="43" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join("");
   const ticks = Array.from({length:11},(_,i)=>`<path d="M${x(i/10)} 27V125" class="grid"/><text x="${x(i/10)}" y="141" text-anchor="middle">${fmt(maximum*i/10)}</text>`).join("");
   const points = values.map((v,i)=>i%2===0?`<circle class="chart-point" cx="${x(i/20)}" cy="${y(v)}" r="2.45"/>`:"").join("");
-  const current = evaluate(chain,margin).pdv;
+  const current = pdvAt(segments);
   const mark = current!==null && s.meters>0 && s.meters<=maximum ? `<circle class="chart-marker" cx="${x(s.meters/maximum)}" cy="${y(current)}" r="4.3"/><text x="${Math.min(x(s.meters/maximum)+7,646)}" y="${y(current)-7}" text-anchor="${s.meters>maximum*.8?'end':'start'}">${fmt(current)}</text>`:"";
-  el("chart").innerHTML = `<svg viewBox="0 0 671 157" role="img" aria-label="График PDV от длины кабеля">
+  output.innerHTML = `<svg viewBox="0 0 671 157" role="img" aria-label="График PDV от длины кабеля">
     <text x="49" y="14">PDV, бит. инт.</text>${lines}${ticks}
     <path d="M49 ${y(limits.pdv)} H649" class="limit"/><text class="limit-label" x="646" y="${y(limits.pdv)-5}" text-anchor="end">Предел ${limits.pdv}</text>
     <path d="${path}" class="curve"/>${points}${mark}
@@ -123,6 +134,8 @@ el("linear-copy-builder").addEventListener("click", () => {
     name: i === 0 ? "ПК A" : i === chain.length ? "ПК B" : `R${i}`
   }));
   const links = chain.map((item, i) => ({...item, id: `S${i + 1}`, a: i + 1, b: i + 2}));
-  document.dispatchEvent(new CustomEvent("network-builder:import", {detail: {devices, links}}));
+  document.dispatchEvent(new CustomEvent("network-builder:import", {
+    detail: {devices, links, destination: el("linear-copy-target").value}
+  }));
 });
 renderAll();

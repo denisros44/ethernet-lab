@@ -12,31 +12,84 @@ const TopologyLab = (() => {
   const access = (vlan = 10) => ({mode:"access", vlan});
   const trunk = (allowed = [10]) => ({mode:"trunk", allowed});
 
-  const defaultPortCount = {pc:1,hub:4,switch:8,ap:1};
+  const defaultPortCount = {pc:1,hub:4,switch:8,ap:1,router:5,internet:1};
   const maxPorts = 48;
   const validPortCount = value => Number.isInteger(value) && value>=1 && value<=maxPorts;
+  const isRadio = node => node?.type==="ap" || node?.type==="router";
+  const portLabel = (node,number) => node?.type==="router" ? (number===1?"WAN":`LAN ${number-1}`) : `Порт ${number}`;
 
   function normalizePorts(topology) {
     const devices=new Map(topology.nodes.map(node=>[node.id,node]));
     const occupied=new Map(topology.nodes.map(node=>[node.id,new Set()]));
+    const missing=[];
     for (const link of topology.links) {
       link.jacks ??= {};
       for (const id of [link.a,link.b]) {
         const used=occupied.get(id);
         if (!used) continue;
-        let number=link.jacks[id];
-        if (!validPortCount(number)||used.has(number)) {
-          number=1;
-          while (used.has(number)) number++;
-        }
-        link.jacks[id]=number;
-        used.add(number);
+        const number=link.jacks[id];
+        if (!validPortCount(number)||used.has(number)) missing.push({link,id,used});
+        else used.add(number);
       }
+    }
+    for (const {link,id,used} of missing) {
+      let number=devices.get(id).type==="router"?2:1;
+      while (used.has(number)) number++;
+      link.jacks[id]=number;
+      used.add(number);
     }
     for (const [id,node] of devices) {
       const configured=validPortCount(node.portCount)?node.portCount:defaultPortCount[node.type];
       node.portCount=Math.max(configured,...occupied.get(id));
     }
+    return topology;
+  }
+
+  function fromCalculation({devices,links}) {
+    const minX=Math.min(...devices.map(node=>node.x));
+    const minY=Math.min(...devices.map(node=>node.y));
+    const nodes=devices.map(({id,type,name,x,y,l2Settings,homeSettings})=>{
+      const node={id,type,name,x:Math.round((x-minX)*0.82)+68,y:Math.round((y-minY)*0.85)+60,
+        portCount:l2Settings?.portCount??defaultPortCount[type]};
+      if (homeSettings) node.homeSettings={...homeSettings};
+      if (isRadio(node)) Object.assign(node,{
+        ssid: l2Settings?.ssid ?? homeSettings?.ssid ?? name.slice(0,32),
+        wifiVlan: l2Settings?.wifiVlan ?? 1,
+        wifi: l2Settings?.wifi ?? homeSettings?.wifi ?? true
+      });
+      return node;
+    });
+    const byId=new Map(nodes.map(node=>[node.id,node]));
+    function jack(node,other,port) {
+      if (Number.isInteger(port)) return port;
+      if (node.type==="router"&&(port==="WAN"||(port===undefined&&other.type==="internet"))) return 1;
+      const match=/^LAN ([1-9]\d*)$/.exec(port??"");
+      return match ? Number(match[1])+(node.type==="router"?1:0) : undefined;
+    }
+    const cables=links.filter(link=>link.kind!=="wifi").map((link,i)=>{
+      const a=byId.get(link.a), b=byId.get(link.b);
+      const ports={};
+      for (const node of [a,b]) {
+        if (node.type==="switch") ports[node.id]=structuredClone(link.l2Ports?.[node.id]??access(1));
+      }
+      return {
+        id:i+1,a:a.id,b:b.id,enabled:link.enabled!==false,ports,
+        jacks:{[a.id]:jack(a,b,link.portA),[b.id]:jack(b,a,link.portB)},
+        ethernet:{type:link.type??null,meters:Number.isFinite(link.meters)?link.meters:null,
+          autoType:link.autoType===true,autoLength:link.autoLength===true}
+      };
+    });
+    for (const link of links) {
+      if (link.kind!=="wifi") continue;
+      const pc=byId.get(link.a), ap=byId.get(link.b);
+      if (pc.type!=="pc"||!isRadio(ap)) continue;
+      pc.wifiAp=ap.id;
+      if (link.enabled===false) ap.wifi=false;
+    }
+    const portLimitError=()=>new RangeError(`В расширенном L2 поддерживается до ${maxPorts} портов на устройство.`);
+    if (cables.some(link=>Object.values(link.jacks).some(number=>number>maxPorts))) throw portLimitError();
+    const topology=normalizePorts({nodes,links:cables});
+    if (nodes.some(node=>node.portCount>maxPorts)) throw portLimitError();
     return topology;
   }
 
@@ -70,9 +123,9 @@ const TopologyLab = (() => {
   }
 
   function wireFormats(node, link, vlan) {
-    if (node.type === "pc") return {values:["untagged"]};
+    if (node.type === "pc" || node.type === "internet" || (node.type === "router" && link.jacks?.[node.id]===1)) return {values:["untagged"]};
     if (node.type === "hub") return {values:["untagged","tagged"]};
-    if (node.type === "ap") return (node.wifiVlan??1)===vlan
+    if (isRadio(node)) return (node.wifiVlan??1)===vlan
       ? {values:["untagged"]}
       : {values:[],reason:`${node.name}: точка доступа подключена к VLAN ${node.wifiVlan??1}.`};
     const port = link.ports[node.id];
@@ -122,7 +175,7 @@ const TopologyLab = (() => {
     }
     for (const [id,port] of endpoints) {
       const pc=byId.get(id);
-      if (port==="wifi"&&byId.get(pc.wifiAp)?.type!=="ap") {
+      if (port==="wifi"&&!isRadio(byId.get(pc.wifiAp))) {
         return {kind:"blocked",reason:`${pc.name} не подключён к точке доступа. Выбери SSID в настройках ПК.`};
       }
     }
@@ -136,7 +189,7 @@ const TopologyLab = (() => {
       map.get(b).push({to:a,link});
     }
     const pcState = (id,number) => `${id}:port:${number}`;
-    const state = (node, link, encoding) => node.type==="pc"
+    const state = (node, link, encoding) => node.type==="pc"||node.type==="internet"||(node.type==="router"&&link.jacks?.[node.id]===1)
       ? pcState(node.id,link.jacks?.[node.id]??1)
       : node.type==="hub" && encoding ? `${node.id}:${encoding}` : String(node.id);
 
@@ -160,11 +213,12 @@ const TopologyLab = (() => {
 
     if (mode==="wlan") for (const node of topology.nodes) {
       const ap=byId.get(node.wifiAp);
-      if (node.type!=="pc"||ap?.type!=="ap") continue;
+      if (node.type!=="pc"||!isRadio(ap)) continue;
       const link=`wifi-${node.id}`;
       const pc=pcState(node.id,"wifi"), station=String(ap.id);
       connect(physical,pc,station,link);
-      if ((ap.wifiVlan??1)===vlan) connect(graph,pc,station,link);
+      if (ap.wifi!==false&&(ap.wifiVlan??1)===vlan) connect(graph,pc,station,link);
+      else if (ap.wifi===false) blocked.set(link,`Wi-Fi выключен на «${ap.name}».`);
       else blocked.set(link,`${ap.name} (${ap.ssid??"Wi‑Fi"}): используется VLAN ${ap.wifiVlan??1}, а проверяется VLAN ${vlan}.`);
     }
 
@@ -206,5 +260,5 @@ const TopologyLab = (() => {
     return {kind:"blocked", link:last, reason:"На пути через концентратор формат кадра не совпадает. Концентратор передаёт кадры без изменения VLAN-тега."};
   }
 
-  return {access,trunk,demo,lanDemo,wlanDemo,trace,validVlan,parseVlans,defaultPortCount,maxPorts,validPortCount,normalizePorts,occupiedPorts};
+  return {access,trunk,demo,lanDemo,wlanDemo,trace,validVlan,parseVlans,defaultPortCount,maxPorts,validPortCount,normalizePorts,occupiedPorts,fromCalculation,isRadio,portLabel};
 })();

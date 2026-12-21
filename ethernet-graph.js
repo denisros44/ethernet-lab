@@ -6,6 +6,8 @@
   const hint = get("eg-hint");
   const pairsTable = get("eg-pairs");
   const details = get("eg-details");
+  const chartSegment = get("eg-chart-segment");
+  const chartDirection = get("eg-chart-direction");
   const svgNS = "http://www.w3.org/2000/svg";
   const defaultHint = "Перетащите устройства по сетке. Кнопка «Соединить» добавляет кабель.";
   const deviceLabels = {pc: "ПК", hub: "Концентратор", switch: "Коммутатор", router: "Роутер", ap: "Точка Wi-Fi", internet: "Интернет"};
@@ -21,6 +23,10 @@
   let drag = null;
   let ignorePointerClick = false;
   let activePair;
+  let reportPairs = [];
+  let chartLink = "";
+  let graphVersion = 0;
+  let baseline = null;
   let nodeViolations = new Map();
   let adviceKey = "";
   let edited = false;
@@ -94,7 +100,7 @@
     for (const link of links) {
       const line = document.createElementNS(svgNS, "line");
       line.classList.toggle("eg-route", path.has(link.id));
-      line.classList.toggle("eg-picked", selected === link);
+      line.classList.toggle("eg-picked", selected === link || (path.has(link.id) && link.id === chartLink));
       const wired = isWired(link);
       const length = `${link.autoLength ? "≈ " : ""}${fmt(link.meters)} м`;
       const caption = !wired ? "Wi-Fi" : !Number.isFinite(link.meters) ? "длина не задана" : length;
@@ -158,6 +164,95 @@
     for (const value of values) row.append(element(tag, value));
   }
 
+  function renderPairChart(pair) {
+    const section = get("eg-charts");
+    section.hidden = !pair?.links.length;
+    if (section.hidden) return;
+
+    const segments = pair.links;
+    const index = Math.max(0, segments.findIndex(link => link.id === chartLink));
+    const segment = segments[index];
+    chartLink = segment.id;
+    const direction = chartDirection.value;
+    chartSegment.replaceChildren(...segments.map(link => new Option(`${link.id} · ${link.type ?? "тип не задан"}`, link.id)));
+    chartSegment.value = chartLink;
+    chartDirection.replaceChildren(
+      new Option("Максимум по двум направлениям", ""),
+      new Option(`${pair.from.name} → ${pair.to.name}`, "0"),
+      new Option(`${pair.to.name} → ${pair.from.name}`, "1")
+    );
+    chartDirection.value = direction;
+    get("eg-chart-title").textContent = `${pair.from.name} ↔ ${pair.to.name}. PDV от длины кабеля`;
+    const output = get("eg-chart");
+    const budget = get("eg-length-budget");
+    chartDirection.disabled = segments.length < 2;
+    if (segments.length === 1) {
+      output.textContent = "Для прямого соединения проверяются тип среды и длина линии.";
+      budget.textContent = segment.type ? `${segment.id} · предел длины ${fmt(media[segment.type].max)} м. ${cableIssues(segment, true).join(" ")}` : "Укажите тип среды.";
+      return;
+    }
+    if (segments.some(link => !link.type)) {
+      output.textContent = "Укажите тип среды всех кабелей на пути, чтобы построить график.";
+      budget.textContent = "";
+      return;
+    }
+    drawPdvChart(output, segments, index, margin, direction === "" ? null : Number(direction));
+    budget.textContent = `Для выбранного пути. ${describeLengthBudget(segments, index, margin)}`;
+  }
+
+  function renderComparison(pairs) {
+    const output = get("eg-comparison");
+    if (!baseline) return;
+    const before = new Map(baseline.pairs.map(pair => [pairKey(pair), pair]));
+    const after = new Map(pairs.map(pair => [pairKey(pair), pair]));
+    const matched = baseline.version === graphVersion;
+    const matchedRows = matched
+      ? [...new Set([...before.keys(), ...after.keys()])].map(key => [before.get(key), after.get(key)])
+      : [...before.values()].map(pair => [pair, null]).concat([...after.values()].map(pair => [null, pair]));
+    get("eg-compare-summary").textContent = `Устройств ${baseline.devices.length} → ${devices.length}. Кабелей ${baseline.links.filter(isWired).length} → ${links.filter(isWired).length}. Запас PDV ${baseline.margin} → ${margin} бит. инт.`;
+    output.hidden = false;
+    if (!matchedRows.length) {
+      output.textContent = "В сохранённой и текущей схемах пока нет пар интерфейсов.";
+      return;
+    }
+    const table = element("table");
+    appendCells(table.createTHead().insertRow(), ["Пара интерфейсов", "До · PDV", "Сейчас · PDV", "Δ PDV", "До · PVV", "Сейчас · PVV", "Δ PVV", "До", "Сейчас"], "th");
+    const body = table.createTBody();
+    const compare = (oldPair, newPair, metric) => {
+      const oldValue = oldPair?.result?.[metric] ?? null;
+      const newValue = newPair?.result?.[metric] ?? null;
+      const change = oldValue === null || newValue === null ? null : precise(newValue - oldValue);
+      return [fmt(oldValue), fmt(newValue), `${change > 0 ? "+" : ""}${fmt(change)}`];
+    };
+    for (const [oldPair, newPair] of matchedRows) {
+      const pair = newPair ?? oldPair;
+      const row = body.insertRow();
+      row.classList.toggle("row-selected", newPair === activePair);
+      appendCells(row, [
+        `${pair.from.name} ↔ ${pair.to.name}`, ...compare(oldPair, newPair, "pdv"), ...compare(oldPair, newPair, "pvv"),
+        oldPair ? status(oldPair) : "Пары не было", newPair ? status(newPair) : "Пары больше нет"
+      ]);
+    }
+    output.replaceChildren(table);
+  }
+
+  function renderSavedScheme() {
+    const table = element("table");
+    appendCells(table.createTHead().insertRow(), ["Линия", "Откуда", "Куда", "Тип", "Длина, м", "Состояние"], "th");
+    const body = table.createTBody();
+    const names = new Map(baseline.devices.map(device => [device.id, device.name]));
+    for (const link of baseline.links) {
+      appendCells(body.insertRow(), [
+        link.id, names.get(link.a), names.get(link.b), isWired(link) ? link.type ?? "—" : "Wi-Fi",
+        Number.isFinite(link.meters) ? `${link.autoLength ? "≈ " : ""}${fmt(link.meters)}` : "—",
+        link.enabled === false || link.inactiveForWifi ? "Выключена" : "Включена"
+      ]);
+    }
+    const inventory = element("p", `Устройства: ${[...names.values()].join(", ") || "—"}.`);
+    get("eg-baseline-links").replaceChildren(inventory, ...(baseline.links.length ? [table] : []));
+    get("eg-baseline-details").hidden = false;
+  }
+
   function renderDetails(pair) {
     details.hidden = !pair;
     details.replaceChildren();
@@ -193,12 +288,14 @@
       details.append(heading);
       const table = element("table");
       const header = table.createTHead().insertRow();
-      appendCells(header, ["Сегмент", "Тип", "Длина, м", "Роль", "SDV", "SVV"], "th");
+      appendCells(header, ["Сегмент", "Тип", "Длина, м", "Роль", "База", "Коэфф.", "SDV", "SVV"], "th");
       const body = table.createTBody();
       for (const item of route.rows) {
         const link = pair.links[item.i];
-        appendCells(body.insertRow(), [link.id, link.type, fmt(Number.isFinite(link.meters) ? link.meters : null), roleNames[item.role], fmt(item.delay), fmt(item.shrink)]);
+        appendCells(body.insertRow(), [link.id, link.type, fmt(Number.isFinite(link.meters) ? link.meters : null), roleNames[item.role], fmt(item.base), fmt(item.rate), fmt(item.delay), fmt(item.shrink)]);
       }
+      const meters = pair.links.every(link => Number.isFinite(link.meters)) ? pair.links.reduce((sum, link) => sum + link.meters, 0) : null;
+      appendCells(table.createTFoot().insertRow(), [`Запас PDV ${margin}`, "Итого", fmt(meters), "—", "—", "—", fmt(route.pdv), fmt(route.pvv)]);
       const container = element("div", "", "table-wrap");
       container.append(table);
       details.append(container);
@@ -207,11 +304,14 @@
 
   function renderReport() {
     const {pairs, cycles, issues} = EthernetGraph.analyze(devices, links, margin);
+    reportPairs = pairs;
     const switched = devices.some(device => ["switch", "router", "ap", "internet"].includes(device.type)) ||
       pairs.some(pair => pair.from.deviceId !== undefined || pair.to.deviceId !== undefined);
     const domains = new Set(pairs.filter(pair => pair.links.length).map(pair => pair.domain)).size;
     get("eg-report-title").textContent = switched ? "Проверка доменов коллизий" : "Проверка всех пар ПК";
-    activePair = pairs.find(pair => pairKey(pair) === chosenPair);
+    activePair = pairs.find(pair => pairKey(pair) === chosenPair) ??
+      pairs.find(pair => pair.result && EthernetGraph.violations(pair).length) ??
+      pairs.find(pair => pair.links.length > 1) ?? pairs.find(pair => pair.links.length);
     const calculated = pairs.filter(pair => pair.status === "calculated");
     const passed = calculated.filter(pair => pair.result.ok).length;
     const direct = pairs.filter(pair => pair.status === "direct" && !pair.directIssues.length).length;
@@ -250,7 +350,7 @@
       const row = rows.insertRow();
       const open = button(`${pair.from.name} ↔ ${pair.to.name}`, "eg-pair");
       open.setAttribute("aria-pressed", String(pair === activePair));
-      open.setAttribute("aria-controls", "eg-details");
+      open.setAttribute("aria-controls", "eg-charts eg-details");
       open.dataset.pair = pairKey(pair);
       row.insertCell().append(open);
       appendCells(row, [pair.links.length || "—", fmt(pair.result?.pdv ?? null), fmt(pair.result?.pvv ?? null), status(pair)]);
@@ -265,6 +365,8 @@
       get("eg-advice-results").replaceChildren();
     }
     renderDetails(activePair);
+    renderPairChart(activePair);
+    renderComparison(pairs);
   }
 
   function showRecommendations() {
@@ -448,7 +550,7 @@
   get("eg-recommend").onclick = showRecommendations;
   get("eg-linear").onclick = () => setMode(false);
   get("eg-copy-builder").onclick = () => document.dispatchEvent(new CustomEvent("network-builder:import", {
-    detail: {devices, links}
+    detail: {devices, links, destination: get("eg-copy-target").value}
   }));
   for (const tool of get("eg-panel").querySelectorAll("[data-eg-device]")) {
     tool.onclick = () => addDevice(tool.dataset.egDevice);
@@ -462,6 +564,7 @@
     origin = null;
     connecting = false;
     edited = false;
+    graphVersion++;
     hint.textContent = message;
     render();
     get("eg-scroll").scrollTo(0, 0);
@@ -515,6 +618,13 @@
       else nodeButtons.get(device.id).focus();
     } else if (wire) {
       selected = links.find(link => link.id === wire.dataset.link);
+      const includesLink = pair => pair.links.some(link => link.id === selected.id);
+      const pair = activePair && includesLink(activePair) ? activePair : reportPairs.find(includesLink);
+      if (pair) {
+        chosenPair = pairKey(pair);
+        chartLink = selected.id;
+        renderReport();
+      }
       renderCanvas();
       renderSelection();
       wireElements.get(selected.id).label.focus();
@@ -597,10 +707,29 @@
     renderReport();
     renderCanvas();
   };
+  get("eg-baseline").onclick = () => {
+    const snapshot = structuredClone({devices, links, margin, version: graphVersion});
+    baseline = {...snapshot, pairs: EthernetGraph.analyze(snapshot.devices, snapshot.links, snapshot.margin).pairs};
+    renderComparison(reportPairs);
+    renderSavedScheme();
+    get("eg-compare-title").scrollIntoView({block: "nearest"});
+  };
+  get("eg-run").onclick = () => {
+    renderReport();
+    renderCanvas();
+    get("eg-summary").focus();
+  };
+  chartSegment.onchange = () => {
+    chartLink = chartSegment.value;
+    renderPairChart(activePair);
+    renderCanvas();
+  };
+  chartDirection.onchange = () => renderPairChart(activePair);
   pairsTable.onclick = event => {
     const open = event.target.closest("[data-pair]");
     if (!open) return;
     chosenPair = open.dataset.pair;
+    chartLink = selected && "meters" in selected ? selected.id : "";
     renderReport();
     renderCanvas();
     pairsTable.querySelector('[aria-pressed="true"]').focus();

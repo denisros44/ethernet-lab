@@ -4,15 +4,15 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ethernet Lab</title>
 <link rel="stylesheet" href="style.css?v=2">
-<script defer src="model.js?v=3"></script><script defer src="app.js?v=3"></script>
-<link rel="stylesheet" href="ethernet-graph.css?v=5">
-<script defer src="ethernet-graph-model.js?v=6"></script><script defer src="ethernet-graph.js?v=7"></script>
+<script defer src="model.js?v=3"></script><script defer src="app.js?v=5"></script>
+<link rel="stylesheet" href="ethernet-graph.css?v=6">
+<script defer src="ethernet-graph-model.js?v=7"></script><script defer src="ethernet-graph.js?v=9"></script>
 <link rel="stylesheet" href="failure.css">
 <script defer src="failure-model.js"></script><script defer src="failure.js"></script>
 <link rel="stylesheet" href="topology.css">
-<script defer src="topology-model.js"></script><script defer src="topology.js?v=2"></script>
+<script defer src="topology-model.js?v=2"></script><script defer src="topology.js?v=3"></script>
 <link rel="stylesheet" href="home.css">
-<script defer src="home-model.js?v=2"></script><script defer src="home.js?v=3"></script>
+<script defer src="home-model.js?v=2"></script><script defer src="home.js?v=4"></script>
 </head>
 <body>
 <header><div class="shell head">
@@ -31,7 +31,9 @@
 <div id="ethernet-linear">
 <section class="page-head">
 <div><h1>Проверка сети Ethernet</h1><p>Лабораторная №4 · Модель 2 · 10 Мбит/с</p></div>
-<div class="toolbar"><label>Учебная схема <select id="preset"><option value="over">7 сегментов · исходная</option><option value="fixed">7 сегментов · исправленная</option><option value="mixed">Смешанная цепочка</option><option value="custom">Новая схема</option></select></label><div class="buttons"><button id="baseline">Запомнить «до»</button><button id="run" class="primary">Проверить сеть</button><button id="linear-copy-builder" type="button">Копировать в конструктор</button></div></div>
+<div class="toolbar"><label>Учебная схема <select id="preset"><option value="over">7 сегментов · исходная</option><option value="fixed">7 сегментов · исправленная</option><option value="mixed">Смешанная цепочка</option><option value="custom">Новая схема</option></select></label><div class="buttons"><button id="baseline">Запомнить «до»</button><button id="run" class="primary">Проверить сеть</button></div>
+<label>Куда копировать<select id="linear-copy-target"><option value="home">Домашняя сеть</option><option value="l2">Расширенный L2</option></select></label>
+<button id="linear-copy-builder" type="button">Копировать в конструктор</button></div>
 </section>
 <section class="panel network-panel" aria-label="Редактор схемы Ethernet">
 <div class="topology-scroll"><div id="topology" class="topology" aria-label="Схема сети"></div></div>
@@ -58,7 +60,10 @@
         <option value="empty">Пустая схема</option>
       </select></label>
       <button id="eg-load" type="button">Загрузить шаблон</button>
+      <label>Куда копировать<select id="eg-copy-target"><option value="home">Домашняя сеть</option><option value="l2">Расширенный L2</option></select></label>
       <button id="eg-copy-builder" type="button">Копировать в конструктор</button>
+      <button id="eg-baseline" type="button">Запомнить «до»</button>
+      <button id="eg-run" type="button" class="primary">Проверить сеть</button>
     </div>
   </section>
   <div id="eg-import-note" class="eg-import-note" hidden>
@@ -107,11 +112,28 @@
         <tbody></tbody>
       </table>
     </div>
+    <div id="eg-charts" class="eg-details" hidden>
+      <div class="eg-fields">
+        <h3 id="eg-chart-title">PDV от длины кабеля</h3>
+        <label>Сегмент пути<select id="eg-chart-segment"></select></label>
+        <label>Направление графика<select id="eg-chart-direction"></select></label>
+      </div>
+      <div id="eg-chart"></div>
+      <p id="eg-length-budget"></p>
+    </div>
     <div id="eg-details" class="eg-details" hidden></div>
     <div id="eg-advice" class="eg-details" hidden>
       <button id="eg-recommend" type="button" class="primary">Подобрать исправление</button>
       <div id="eg-advice-results" role="status"></div>
     </div>
+  </section>
+  <section class="panel eg-report" aria-labelledby="eg-compare-title">
+    <div class="panel-title"><h2 id="eg-compare-title">До и после</h2><p id="eg-compare-summary" role="status">Нажмите «Запомнить „до“», чтобы начать сравнение.</p></div>
+    <div id="eg-comparison" class="table-wrap" hidden></div>
+    <details id="eg-baseline-details" class="eg-details" hidden>
+      <summary>Устройства и соединения сохранённой схемы</summary>
+      <div id="eg-baseline-links" class="table-wrap"></div>
+    </details>
   </section>
   <footer>Шаблоны по практической работе № 3 · PDV и PVV в битовых интервалах</footer>
 </div>

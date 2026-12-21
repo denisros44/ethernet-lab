@@ -2,13 +2,13 @@
 
 (() => {
   const {access,trunk,demo,lanDemo,wlanDemo,trace,validVlan,parseVlans,defaultPortCount,maxPorts,
-    validPortCount,normalizePorts,occupiedPorts} = TopologyLab;
+    validPortCount,normalizePorts,occupiedPorts,isRadio,portLabel,fromCalculation} = TopologyLab;
   const get = id=>document.getElementById(id);
   const modes = {ethernet:"",failure:"#failures",topology:"#builder"};
-  const labels = {pc:"Компьютер",switch:"Коммутатор",hub:"Концентратор",ap:"Точка доступа"};
+  const labels = {pc:"Компьютер",switch:"Коммутатор",hub:"Концентратор",ap:"Точка доступа",router:"Роутер",internet:"Интернет"};
   const storageKey = "ethernet-lab-topology-v1";
   const maxDevices = 16;
-  const graphWidth = 720;
+  const graphWidth = () => Math.max(720,...network.nodes.map(node=>Number.isFinite(node.x)?node.x+57:0));
   const escape = value => String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
   const preferred = Object.entries(modes).find(([,hash])=>location.hash===hash)?.[0] ?? "ethernet";
   function showMode(mode) {
@@ -34,7 +34,10 @@
   let outcome = null;
   let checked = false;
   const nodeById = id=>network.nodes.find(node=>node.id===id);
-  const cableName = link=>`${nodeById(link.a).name}:${link.jacks[link.a]} ↔ ${nodeById(link.b).name}:${link.jacks[link.b]}`;
+  const cableName = link=>[link.a,link.b].map(id=>{
+    const node=nodeById(id);
+    return `${node.name}:${node.type==="router"?portLabel(node,link.jacks[id]):link.jacks[id]}`;
+  }).join(" ↔ ");
   const linkFrom = get("builder-link-from");
   const linkTo = get("builder-link-to");
   const jackFrom = get("builder-jack-from");
@@ -78,7 +81,7 @@
     const used=occupiedPorts(network,id);
     const previous=keep?Number(select.value):0;
     const available=Array.from({length:node?.portCount??0},(_,i)=>i+1).filter(port=>!freeOnly||!used.has(port));
-    const options=available.map(number=>new Option(`Порт ${number}${freeOnly||used.has(number)?"":" · без кабеля"}`,String(number)));
+    const options=available.map(number=>new Option(`${portLabel(node,number)}${freeOnly||used.has(number)?"":" · без кабеля"}`,String(number)));
     select.replaceChildren(...(options.length?options:[new Option(node?"Нет свободных портов":"Выбери устройство","")]));
     if (available.includes(previous)) select.value=String(previous);
     else if (!freeOnly&&available.some(port=>used.has(port))) select.value=String(available.find(port=>used.has(port)));
@@ -97,10 +100,10 @@
     portOptions(select,id,false,keep);
     if (checkMode.value!=="wlan"||!nodeById(id)) return;
     const ap=nodeById(nodeById(id).wifiAp);
-    select.add(new Option(ap?.type==="ap"?`Wi‑Fi · ${ap.ssid}`:"Wi‑Fi · не подключён","wifi"),0);
+    select.add(new Option(isRadio(ap)?`Wi‑Fi · ${ap.ssid}`:"Wi‑Fi · не подключён","wifi"),0);
     if (keep&&(previous==="wifi"||Number(previous)>0)) {
       if(previous==="wifi") select.value=previous;
-    } else if (ap?.type==="ap") select.value="wifi";
+    } else if (isRadio(ap)) select.value="wifi";
   }
 
   function analysisMode() {
@@ -129,12 +132,13 @@
   }));
 
   function graphHeight() {
-    return Math.max(205, 125+Math.floor((network.nodes.length-1)/4)*108);
+    return Math.max(205,125+Math.floor((network.nodes.length-1)/4)*108,
+      ...network.nodes.map(node=>Number.isFinite(node.y)?node.y+54:0));
   }
 
   function restrictPosition(x,y) {
     return {
-      x:Math.round(Math.max(57,Math.min(graphWidth-57,x))),
+      x:Math.round(Math.max(57,Math.min(graphWidth()-57,x))),
       y:Math.round(Math.max(24,Math.min(graphHeight()-54,y)))
     };
   }
@@ -142,7 +146,7 @@
   function nodePosition(node,index) {
     if (Number.isFinite(node.x)&&Number.isFinite(node.y)) return restrictPosition(node.x,node.y);
     const columns=Math.min(4,network.nodes.length);
-    return {x:graphWidth/(columns+1)*(index%columns+1),y:65+Math.floor(index/columns)*108};
+    return {x:720/(columns+1)*(index%columns+1),y:65+Math.floor(index/columns)*108};
   }
 
   function cableGeometry(link,positions) {
@@ -159,7 +163,9 @@
     pc:'<rect x="-22" y="-19" width="44" height="28" rx="4"/><path d="M0 9v8m-11 0h22"/>',
     switch:'<rect x="-25" y="-15" width="50" height="30" rx="4"/><path d="M-19 0h38"/><g class="indicator"><path d="M-17-10h6v5h-6zm14 0h6v5h-6zm14 0h6v5h-6zM-17 5h6v5h-6zm14 0h6v5h-6zm14 0h6v5h-6z"/></g>',
     hub:'<rect x="-25" y="-12" width="50" height="24" rx="9"/><g class="indicator"><circle cx="-16" r="3.8"/><circle cx="-5" r="2"/><circle cx="3" r="2"/><circle cx="11" r="2"/><circle cx="19" r="2"/></g>',
-    ap:'<rect x="-25" y="-17" width="50" height="34" rx="6"/><path d="M-14-4q14-12 28 0 M-9 2q9-8 18 0 M-4 8q4-4 8 0"/><circle class="indicator" cy="12" r="1.5"/>'
+    ap:'<rect x="-25" y="-17" width="50" height="34" rx="6"/><path d="M-14-4q14-12 28 0 M-9 2q9-8 18 0 M-4 8q4-4 8 0"/><circle class="indicator" cy="12" r="1.5"/>',
+    router:'<rect x="-22" y="-8" width="44" height="22" rx="4"/><path d="M-15-8v-15m30 15v-15 M-13 3h4m6 0h4m6 0h4"/>',
+    internet:'<circle r="17"/><path d="M-17 0h34 M0-17c-10 8-10 26 0 34m0-34c10 8 10 26 0 34" fill="none"/>'
   };
 
   function draw() {
@@ -168,10 +174,10 @@
       return;
     }
     const positions = new Map(network.nodes.map((node,index)=>[node.id,nodePosition(node,index)]));
-    const radio = network.nodes.filter(node=>node.type==="pc"&&nodeById(node.wifiAp)?.type==="ap").map(node=>{
+    const radio = network.nodes.filter(node=>node.type==="pc"&&isRadio(nodeById(node.wifiAp))).map(node=>{
       const {x:x1,y:y1}=positions.get(node.id), {x:x2,y:y2}=positions.get(node.wifiAp);
       const id=`wifi-${node.id}`;
-      const state=outcome?.link===id?"error":outcome?.links?.includes(id)?"route":"";
+      const state=outcome?.link===id||nodeById(node.wifiAp).wifi===false?"error":outcome?.links?.includes(id)?"route":"";
       return `<line class="builder-radio ${state}" data-radio-pc="${node.id}" data-radio-ap="${node.wifiAp}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"><title>${escape(node.name)} · Wi-Fi · ${escape(nodeById(node.wifiAp).ssid)}</title></line>`;
     }).join("");
     const lines = network.links.map(link=>{
@@ -191,7 +197,8 @@
         <text class="builder-kind" text-anchor="middle" y="49">${node.type==="ap"?escape(node.ssid.slice(0,20)):labels[node.type]}</text></g>`;
     }).join("");
     const height=graphHeight();
-    get("builder-canvas").innerHTML=`<svg viewBox="0 0 ${graphWidth} ${height}" role="group" aria-label="Схема сети">${radio}${lines}${nodes}</svg>`;
+    const width=graphWidth();
+    get("builder-canvas").innerHTML=`<svg viewBox="0 0 ${width} ${height}" style="min-width:${Math.round(width*500/720)}px" role="group" aria-label="Схема сети">${radio}${lines}${nodes}</svg>`;
   }
 
   function portForm(link, node) {
@@ -210,8 +217,10 @@
       const link=network.links.find(item=>item.id===selected.id);
       if (link) {
         const ports=[nodeById(link.a),nodeById(link.b)].filter(node=>node.type==="switch");
+        const parameters=link.ethernet;
         view.innerHTML=`${list}<form id="builder-port-form" class="builder-detail" novalidate>
           <h3>${escape(cableName(link))}</h3>
+          ${parameters?`<p>${escape(parameters.type??"Тип не задан")} · ${parameters.meters===null?"длина не задана":`${parameters.autoLength?"≈ ":""}${fmt(parameters.meters)} м`}</p>`:""}
           <label class="builder-enabled"><input type="checkbox" id="builder-enabled" ${link.enabled?"checked":""}> Кабель включён</label>
           ${ports.length?ports.map(node=>portForm(link,node)).join(""):"<p>Параметры Access и Trunk задаются на коммутаторах.</p>"}
           <div class="builder-tools"><button class="primary" type="submit">Применить</button><button type="button" data-remove="link">Удалить кабель</button></div></form>`;
@@ -220,9 +229,9 @@
     }
     const node=selected?.kind==="node"?nodeById(selected.id):null;
     const used=node?occupiedPorts(network,node.id):new Set();
-    const apOptions=network.nodes.filter(item=>item.type==="ap");
+    const apOptions=network.nodes.filter(isRadio);
     const wifiField=node?.type==="pc"?`<label>Подключение Wi-Fi<select id="builder-wifi-ap"><option value="">Не подключён</option>${apOptions.map(ap=>`<option value="${ap.id}" ${node.wifiAp===ap.id?"selected":""}>${escape(ap.ssid)} · ${escape(ap.name)}</option>`).join("")}</select></label>`
-      : node?.type==="ap"?`<label>Имя сети (SSID)<input id="builder-ssid" type="text" maxlength="32" value="${escape(node.ssid)}"></label><label>VLAN точки доступа<input id="builder-ap-vlan" type="number" min="1" max="4094" step="1" value="${node.wifiVlan??1}"></label>`:"";
+      : isRadio(node)?`<label>Имя сети (SSID)<input id="builder-ssid" type="text" maxlength="32" value="${escape(node.ssid)}"></label><label>VLAN точки доступа<input id="builder-ap-vlan" type="number" min="1" max="4094" step="1" value="${node.wifiVlan??1}"></label><label class="builder-enabled"><input id="builder-wifi-enabled" type="checkbox" ${node.wifi===false?"":"checked"}> Wi-Fi включён</label>`:"";
     view.innerHTML=list+(node?`<form id="builder-device-form" class="builder-detail" novalidate>
       <h3>${escape(node.name)}</h3><p>${labels[node.type]} · занято ${used.size} из ${node.portCount}</p>
       <label>Количество портов<input id="builder-port-count" type="number" min="1" max="${maxPorts}" step="1" value="${node.portCount}"></label>
@@ -435,7 +444,7 @@
         input.focus();
         return;
       }
-      if(node.type==="ap") {
+      if(isRadio(node)) {
         const ssid=get("builder-ssid").value.trim();
         const wirelessVlan=get("builder-ap-vlan").valueAsNumber;
         if(!ssid||ssid.length>32||!validVlan(wirelessVlan)) {
@@ -444,10 +453,11 @@
         }
         node.ssid=ssid;
         node.wifiVlan=wirelessVlan;
+        node.wifi=get("builder-wifi-enabled").checked;
       }
       if(node.type==="pc") {
         const ap=nodeById(Number(get("builder-wifi-ap").value));
-        if(ap?.type==="ap") node.wifiAp=ap.id;
+        if(isRadio(ap)) node.wifiAp=ap.id;
         else delete node.wifiAp;
       }
       node.portCount=next;
@@ -492,8 +502,8 @@
   };
   for (const input of [sourcePort,targetPort,vlan]) input.addEventListener("change",()=>{saveAnalysis();check();draw();});
   get("builder-result").addEventListener("click",selectCable);
-  function replaceNetwork(newNetwork,mode="vlan") {
-    if (network.nodes.length && !window.confirm("Заменить текущую схему?")) return;
+  function replaceNetwork(newNetwork,mode="vlan",note="") {
+    if (network.nodes.length && !window.confirm("Заменить текущую схему в расширенном L2?")) return false;
     network=newNetwork;
     checked=false;
     checkMode.value=mode;
@@ -502,9 +512,25 @@
     source.value=target.value="";
     sourcePort.replaceChildren();
     targetPort.replaceChildren();
-    selected=network.links.length?{kind:"link",id:2}:null;
-    change();
+    const link=network.links.find(item=>item.id===2)??network.links[0];
+    selected=link?{kind:"link",id:link.id}:null;
+    change(note);
+    return true;
   }
+  document.addEventListener("network-builder:import",event=>{
+    if (event.detail.destination!=="l2") return;
+    let imported;
+    try { imported=fromCalculation(event.detail); }
+    catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      window.alert(error.message);
+      return;
+    }
+    if (!replaceNetwork(imported,"lan","Копия из расчёта Ethernet открыта в расширенном L2.")) return;
+    get("mode-topology").click();
+    get("home-expert").click();
+    get("home-expert").focus();
+  });
   get("topology-demo").onclick=()=>replaceNetwork(demo());
   get("topology-lan-demo").onclick=()=>replaceNetwork(lanDemo(),"lan");
   get("topology-wlan-demo").onclick=()=>replaceNetwork(wlanDemo(),"wlan");

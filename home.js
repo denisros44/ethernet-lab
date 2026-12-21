@@ -296,6 +296,7 @@
     remember();network=next;selected=null;first=null;connecting=false;focusClient=null;checked=false;change(note);
   }
   document.addEventListener("network-builder:import",event=>{
+    if(event.detail.destination!=="home") return;
     replace(H.fromCalculation(event.detail),"Копия из расчёта Ethernet открыта. Предыдущую схему можно вернуть кнопкой «Отменить».");
     get("mode-topology").click();
     showHome(true);
